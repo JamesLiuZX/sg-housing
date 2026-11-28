@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { NEAR_SCALE } from './field';
+import { MIRROR_PARS, type MirrorUniforms } from './reflection';
 
 /** The maquette palette. Colours are sRGB hex; three converts to linear on use. */
 export const PAL = {
@@ -15,28 +17,41 @@ export const PAL = {
   frame: 0x3b3e43,
   glass: 0xd3e6ee,
 
-  oak: 0xcfad80,
-  oakLight: 0xdcc19b,
-  walnut: 0x7d5c40,
-  white: 0xf5f3ee,
-  cream: 0xece6da,
-  linen: 0xd9d1c2,
-  fabric: 0xb7afa2,
-  fabricLight: 0xc9c2b6,
-  sage: 0x97a892,
-  sageDark: 0x6f8a6b,
-  leaf: 0x5f8a62,
-  leafLight: 0x86a877,
-  ink: 0x3c4a60,
-  inkLight: 0x8493a8,
-  orange: 0xe07b39,
-  terracotta: 0xc98a66,
-  quartz: 0xeeebe4,
-  steel: 0x8a9096,
-  steelDark: 0x5c6268,
-  dark: 0x2a2c30,
-  mirror: 0xc7d6dc,
-  card: 0xc9aa7f,
+  // The flat's own finishes, generic to HDB flats: white emulsion on walls and ceiling, a dark timber-look skirting,
+  // timber-look laminate doors in matching frames, and windows in powder-coated aluminium with grey-green glass.
+  paint: 0xf1f1ee,
+  skirting: 0x4c3f35,
+  laminate: 0x8b6f57,
+  alu: 0xc3c6c7,
+  aluDark: 0x7a7f83,
+  windowGlass: 0x8ea29a,
+  sill: 0xe6e5e1,
+  bifold: 0xe9e9e6,
+
+  // Furniture: the few finishes a renovated HDB flat is made of. Pale oak and walnut laminate, off-white,
+  // warm greys, a little charcoal and black metal, and nothing saturated; the flat is the subject.
+  oak: 0xc4ae8e,
+  oakLight: 0xd6c8b0,
+  walnut: 0x655649,
+  white: 0xf2f1ed,
+  cream: 0xe6e2d9,
+  linen: 0xd5d0c6,
+  fabric: 0x9d9992,
+  fabricLight: 0xb8b4ac,
+  sage: 0x9ba196,
+  sageDark: 0x6c7867,
+  leaf: 0x56704f,
+  leafLight: 0x7b9070,
+  ink: 0x3e4044,
+  inkLight: 0x8e8b86,
+  orange: 0xa35a45,
+  terracotta: 0xae8670,
+  quartz: 0xe8e6e1,
+  steel: 0x9ba0a5,
+  steelDark: 0x60656b,
+  dark: 0x2b2c2f,
+  mirror: 0xb9c4c8,
+  card: 0xbca17f,
 
   ruleNo: 0xd3463c,
   ruleShelter: 0x9c2a2a,
@@ -66,8 +81,14 @@ export interface Uniforms {
   uCut: THREE.IUniform<Float32Array>;
   /** x: height of a cut wall. y: height a standing wall is clipped at, clear of the overshoot as walls spring up. */
   uCutSpan: THREE.IUniform<THREE.Vector2>;
+  /** Toward the sun, world, for the bloom at the windows. */
+  uSunDir: THREE.IUniform<THREE.Vector3>;
+  /** How strong the bloom at the windows is, by day under the ceiling. */
+  uGlow: THREE.IUniform<number>;
   /** Plan-space light: lamps (r), bounced sun (g), daylight from windows (b), indoors (a). */
   uField: THREE.IUniform<THREE.Texture | null>;
+  /** Where that daylight comes from: the direction toward the windows (r, g) and how one-sided it is (b). field.ts. */
+  uFieldDir: THREE.IUniform<THREE.Texture | null>;
   /** World rectangle the field covers: x, z, width, depth. */
   uFieldRect: THREE.IUniform<THREE.Vector4>;
   /** Lamplight colour times strength. Zero by day. */
@@ -76,6 +97,13 @@ export interface Uniforms {
   uBounce: THREE.IUniform<THREE.Color>;
   /** 0 in the dollhouse, where the open top lets the sky into every room; 1 inside, where only windows do. */
   uInside: THREE.IUniform<number>;
+  /**
+   * The room's own exposure, applied by everything lit by the field: 1 for
+   * the model on its table, higher under the ceiling, where the room is
+   * exposed as a photographer exposes an interior. The view out of the
+   * windows is not part of it and keeps its own.
+   */
+  uExpose: THREE.IUniform<number>;
   /** 0 night to 1 day, for the unlit section caps. */
   uDay: THREE.IUniform<number>;
   /** The wall chosen in the rules lens, or -1. The others step back so it stands out. */
@@ -106,11 +134,15 @@ export function makeUniforms(walls: number, height: number): Uniforms {
     uReveal: { value: 0 },
     uCut: { value: new Float32Array(Math.max(1, walls)) },
     uCutSpan: { value: new THREE.Vector2(STUB, height * 1.15) },
+    uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+    uGlow: { value: 1 },
     uField: { value: null },
+    uFieldDir: { value: null },
     uFieldRect: { value: new THREE.Vector4(0, 0, 1, 1) },
     uLamp: { value: new THREE.Color(0, 0, 0) },
     uBounce: { value: new THREE.Color(0, 0, 0) },
     uInside: { value: 0 },
+    uExpose: { value: 1 },
     uDay: { value: 1 },
     uSel: { value: -1 },
     uBaked: { value: 1 }
@@ -139,10 +171,16 @@ export interface Features {
   soft?: boolean;
   /** Clear when seen straight through, milky along the pane. */
   glass?: boolean;
-  /** The floor: blank paper until uReveal sweeps out from the door. */
-  reveal?: { rect: THREE.Vector4; origin: THREE.Vector2; reach: number };
-  /** Baked contact shading on the map's UVs: red from walls, green from furniture, which fades with uPop. */
-  contact?: THREE.Texture;
+  /** The floor: blank paper until uReveal sweeps out from the door (world x, z), reaching `reach` metres. */
+  reveal?: { origin: THREE.Vector2; reach: number };
+  /**
+   * Baked contact shading over a plan rectangle (world x, z, width, depth):
+   * red from walls, green from furniture, which fades with uPop. Read by
+   * position, so the floor's own texture can repeat at true size.
+   */
+  contact?: { map: THREE.Texture; rect: THREE.Vector4 };
+  /** The floor's reflection while walking (reflection.ts), for a finish this glossy (0 to 1) and this rough (radians of spread). */
+  mirror?: { uniforms: MirrorUniforms; gloss: number; rough: number };
 }
 
 const BACK_OUT = /* glsl */ `
@@ -231,7 +269,8 @@ export function shade<T extends THREE.Material>(mat: T, u: Uniforms, f: Features
     f.soft ? 's' : '',
     f.glass ? 'g' : '',
     f.reveal ? 'v' : '',
-    f.contact ? 'k' : ''
+    f.contact ? 'k' : '',
+    f.mirror ? 'm' : ''
   ].join('');
 
   const uniforms: Record<string, THREE.IUniform> = {};
@@ -294,33 +333,53 @@ export function shade<T extends THREE.Material>(mat: T, u: Uniforms, f: Features
     fHead += 'varying float vBlkY;\n';
     fLight += 'float blkAo = 1.0;\n';
   }
+  if (f.reveal || f.contact || f.mirror) {
+    // Where on the plan a fragment of floor lies, world x and z.
+    vHead += 'varying vec2 vBlkFloor;\n';
+    vBody += 'vBlkFloor = (modelMatrix * vec4(transformed, 1.0)).xz;\n';
+    fHead += 'varying vec2 vBlkFloor;\n';
+  }
   if (f.foot) fLight += `blkAo *= mix(0.62, 1.0, smoothstep(-0.02, ${f.foot.toFixed(3)}, vBlkY));\n`;
   if (f.contact) {
-    Object.assign(uniforms, { uContactMap: { value: f.contact }, uPop: u.uPop, uBaked: u.uBaked });
-    fHead += 'uniform sampler2D uContactMap;\nuniform float uPop;\nuniform float uBaked;\n';
-    // Furniture's shading arrives with the furniture and leaves with it.
-    fLight += 'vec2 blkC = texture2D(uContactMap, vMapUv).rg;\nblkAo *= mix(1.0, blkC.r * mix(1.0, blkC.g, clamp(uPop, 0.0, 1.0)), uBaked);\n';
+    Object.assign(uniforms, { uContactMap: { value: f.contact.map }, uContactRect: { value: f.contact.rect }, uPop: u.uPop, uBaked: u.uBaked });
+    fHead += 'uniform sampler2D uContactMap;\nuniform vec4 uContactRect;\nuniform float uPop;\nuniform float uBaked;\n';
+    // Furniture's shading arrives with the furniture and leaves with it. The image's first row is the plan's top edge.
+    fLight += 'vec2 blkCUv = (vBlkFloor - uContactRect.xy) / uContactRect.zw;\nvec2 blkC = texture2D(uContactMap, vec2(blkCUv.x, 1.0 - blkCUv.y)).rg;\n';
+    fLight += 'blkAo *= mix(1.0, blkC.r * mix(1.0, blkC.g, clamp(uPop, 0.0, 1.0)), uBaked);\n';
   }
   if (f.field) {
-    Object.assign(uniforms, { uField: u.uField, uFieldRect: u.uFieldRect, uLamp: u.uLamp, uBounce: u.uBounce, uInside: u.uInside });
-    vHead += 'uniform vec4 uFieldRect;\nvarying vec2 vBlkFieldUv;\nvarying float vBlkUp;\n';
+    Object.assign(uniforms, { uField: u.uField, uFieldDir: u.uFieldDir, uFieldRect: u.uFieldRect, uLamp: u.uLamp, uBounce: u.uBounce, uInside: u.uInside, uExpose: u.uExpose });
+    vHead += 'uniform vec4 uFieldRect;\nvarying vec2 vBlkFieldUv;\nvarying vec3 vBlkN;\n';
     // Sample a hand's width in front of the surface, so each face of a wall takes the light of its own room.
     vBody += /* glsl */ `
 vec3 blkW = (modelMatrix * vec4(transformed, 1.0)).xyz;
 vec3 blkN = normalize(mat3(modelMatrix) * objectNormal);
 vBlkFieldUv = (blkW.xz + blkN.xz * 0.14 - uFieldRect.xy) / uFieldRect.zw;
-vBlkUp = blkN.y;
+vBlkN = blkN;
 `;
-    fHead += 'uniform sampler2D uField;\nuniform vec3 uLamp;\nuniform vec3 uBounce;\nuniform float uInside;\nvarying vec2 vBlkFieldUv;\nvarying float vBlkUp;\n';
+    fHead += 'uniform sampler2D uField;\nuniform sampler2D uFieldDir;\nuniform vec3 uLamp;\nuniform vec3 uBounce;\nuniform float uInside;\nuniform float uExpose;\nvarying vec2 vBlkFieldUv;\nvarying vec3 vBlkN;\n';
     fLight += /* glsl */ `
 vec4 blkF = texture2D(uField, vBlkFieldUv);
 // The field is stored as square roots so its dim tails keep their precision in eight bits.
 blkF.rgb *= blkF.rgb;
-// Indoors, the sky reaches a spot only through the windows that can see it.
-irradiance *= mix(1.0, 0.42 + 0.78 * blkF.b, uInside * blkF.a);
-// Lamps light what faces up a little more than what faces sideways.
-// Bounce mostly escapes through the open top of the dollhouse; under the ceiling it stays.
-irradiance += uLamp * blkF.r * (0.72 + 0.28 * max(vBlkUp, 0.0)) + uBounce * blkF.g * mix(0.35, 1.0, uInside);
+vec3 blkNw = normalize(vBlkN);
+// Indoors, the sky reaches a spot only through the windows that can see it, from their side and a little above:
+// what faces the windows is lit, the wall they are in keeps its shade, and the ceiling, which sees only the
+// floor, is darker than both. Between the windows and the far corners, light falls off with how much of them shows.
+// Skipped whole in the dollhouse, which is most of the time, so it costs nothing there.
+if (uInside > 0.0) {
+  vec4 blkD = texture2D(uFieldDir, vBlkFieldUv);
+  // Steeply down onto the floor beside a window, nearly level across the room: from about the middle of a window,
+  // 1.6 m up, over the distance to it, and a little more for the sky above that.
+  float blkRise = max(1.6 - vBlkY, 0.1) * blkD.a * ${NEAR_SCALE.toFixed(1)} + 0.25;
+  vec3 blkL = normalize(vec3(blkD.r * 2.0 - 1.0, blkRise, blkD.g * 2.0 - 1.0));
+  float blkFace = mix(0.85, 0.5 + 0.8 * max(dot(blkNw, blkL), 0.0), blkD.b);
+  irradiance *= mix(1.0, 0.4 + 0.95 * blkF.b * blkFace, uInside * blkF.a);
+}
+// Lamps hang from the ceiling and shine down: what faces up takes the most, what faces sideways less, and the
+// ceiling round them only what comes back off the room. Bounce mostly escapes through the open top of the
+// dollhouse; under the ceiling it stays.
+irradiance += uLamp * blkF.r * (0.66 + 0.34 * blkNw.y) + uBounce * blkF.g * mix(0.35, 1.0, uInside);
 `;
     // Only indoors: from the dollhouse, the top of a wall is a section cut, not a corner.
     if (f.head) fLight += `blkAo *= 1.0 - 0.16 * uInside * blkF.a * smoothstep(${(f.head - 0.4).toFixed(3)}, ${f.head.toFixed(3)}, vBlkY);\n`;
@@ -337,20 +396,34 @@ diffuseColor.a = mix(0.1, 0.58, blkGlance * blkGlance);
   if (f.reveal) {
     Object.assign(uniforms, {
       uReveal: u.uReveal,
-      uRect: { value: f.reveal.rect },
       uOrigin: { value: f.reveal.origin },
       uReach: { value: f.reveal.reach },
       uPaper: { value: col(PAL.paper).clone() }
     });
-    fHead += 'uniform float uReveal;\nuniform vec4 uRect;\nuniform vec2 uOrigin;\nuniform float uReach;\nuniform vec3 uPaper;\nfloat blkBlank;\n';
+    fHead += 'uniform float uReveal;\nuniform vec2 uOrigin;\nuniform float uReach;\nuniform vec3 uPaper;\nfloat blkBlank;\n';
     fMap = /* glsl */ `
-vec2 blkPos = uRect.xy + vec2(vMapUv.x, 1.0 - vMapUv.y) * uRect.zw;
 float blkEdge = uReveal * (uReach + 1.6);
-blkBlank = smoothstep(blkEdge - 1.6, blkEdge, distance(blkPos, uOrigin));
+blkBlank = smoothstep(blkEdge - 1.6, blkEdge, distance(vBlkFloor, uOrigin));
 `;
     // The blank sheet is drawn unlit, so the plan state is the colour of paper whatever the hour.
     fFinal = 'gl_FragColor.rgb = mix(gl_FragColor.rgb, uPaper, blkBlank);\n';
   }
+  let fOut = '';
+  if (f.mirror) {
+    Object.assign(uniforms, f.mirror.uniforms, { uBlkGloss: { value: f.mirror.gloss }, uBlkRough: { value: f.mirror.rough } });
+    fHead += MIRROR_PARS;
+    // The reflection takes its share from the sky's light on the floor only. The sun's own light is never
+    // reduced by it, so a sun patch on the floor stays exactly as bright as it would be on a matt floor.
+    fOut = /* glsl */ `
+if (uBlkMirrorOn > 0.001) {
+  vec4 blkM = blkMirror(vec3(vBlkFloor.x, 0.0, vBlkFloor.y));
+  float blkK = blkM.a * uBlkGloss * uBlkMirrorOn;
+  outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse * (1.0 - blkK) + totalEmissiveRadiance + blkM.rgb * blkK;
+}
+`;
+  }
+  // The room's exposure, after everything else it adds up (uExpose).
+  if (f.field) fOut += 'outgoingLight *= uExpose;\n';
 
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -363,6 +436,7 @@ blkBlank = smoothstep(blkEdge - 1.6, blkEdge, distance(blkPos, uOrigin));
     if (fColor) fs = fs.replace('#include <color_fragment>', '#include <color_fragment>\n' + fColor);
     if (fLight) fs = fs.replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\n' + fLight);
     if (f.soft) fs = fs.replace('#include <shadowmap_pars_fragment>', softShadowChunk());
+    if (fOut) fs = fs.replace('#include <opaque_fragment>', fOut + '#include <opaque_fragment>');
     if (fFinal) fs = fs.replace('#include <tonemapping_fragment>', '#include <tonemapping_fragment>\n' + fFinal);
     shader.vertexShader = vs;
     shader.fragmentShader = fs;
@@ -378,6 +452,63 @@ blkBlank = smoothstep(blkEdge - 1.6, blkEdge, distance(blkPos, uOrigin));
  */
 export function depthFor(kind: 'rise' | 'pop', u: Uniforms): THREE.MeshDepthMaterial {
   return shade(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), u, kind === 'rise' ? { rise: true } : { pop: true });
+}
+
+/**
+ * The bloom round a window seen from inside, as a camera exposed for the
+ * room records it: the bright panes bleed a little over their frames and a
+ * soft halo spreads onto the wall round them, falling off within a hand's
+ * width or two. Over the glass itself it adds only a little, so the view out
+ * stays readable. Drawn on the room side of each window, added to what is
+ * there, only under the ceiling and only by day; stronger on the side the
+ * sun is on. Per vertex: aP, the point in the window's own plane from its
+ * middle (metres); aHalf, half the opening's width and height; aIn, the
+ * window's inward normal (world x, z).
+ */
+export function glowMaterial(u: Uniforms): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    // Light added to what is there; the coverage (alpha) is left as it was.
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.AddEquation,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneFactor,
+    blendSrcAlpha: THREE.ZeroFactor,
+    blendDstAlpha: THREE.OneFactor,
+    uniforms: { uInside: u.uInside, uDay: u.uDay, uSunDir: u.uSunDir, uStrength: u.uGlow },
+    vertexShader: /* glsl */ `
+attribute vec2 aP;
+attribute vec2 aHalf;
+attribute vec2 aIn;
+varying vec2 vP;
+varying vec2 vHalf;
+varying float vSun;
+uniform vec3 uSunDir;
+void main() {
+  vP = aP;
+  vHalf = aHalf;
+  // Sun that falls on the window from outside: the sun on the far side of the glass, above the horizon.
+  vSun = max(dot(-vec2(aIn), normalize(uSunDir.xz + vec2(1e-5))), 0.0) * smoothstep(0.0, 0.08, uSunDir.y);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`,
+    fragmentShader: /* glsl */ `
+uniform float uInside;
+uniform float uDay;
+uniform float uStrength;
+varying vec2 vP;
+varying vec2 vHalf;
+varying float vSun;
+void main() {
+  // Distance from the opening's edge, metres: negative inside it.
+  vec2 q = abs(vP) - vHalf;
+  float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
+  // Over the glass only a thin bleed along the frame, so the view through the panes stays as it is.
+  float halo = d < 0.0 ? 0.16 * exp(d / 0.03) : 0.2 * exp(-d / 0.06) + 0.05 * exp(-d / 0.25);
+  float k = halo * uInside * uDay * uStrength * (1.0 + 0.7 * vSun);
+  gl_FragColor = vec4(vec3(0.98, 0.99, 1.0) * k, 1.0);
+}`
+  });
 }
 
 /**

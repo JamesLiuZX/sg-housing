@@ -431,8 +431,13 @@ export class Settle {
     const u = this.uniforms;
     mat.onBeforeCompile = (shader, renderer) => {
       before.call(mat, shader, renderer);
-      if (!this.domeOn || !shader.fragmentShader.includes('#include <packing>') || !shader.fragmentShader.includes('#include <lights_fragment_end>')) return;
+      // The dome's uniforms go into every variant's uniforms, used or not. three keeps one uniforms object per
+      // material, from whichever of its programs it compiled last, and reuses it when it goes back to another it
+      // has cached. Were a variant without them compiled last (the floor's mirror pass compiles one for its
+      // render target), going back to the dome's program would leave its samplers unset, on units they share
+      // with others, and those draws would fail.
       Object.assign(shader.uniforms, u);
+      if (!this.domeOn || !shader.fragmentShader.includes('#include <packing>') || !shader.fragmentShader.includes('#include <lights_fragment_end>')) return;
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <packing>', '#include <packing>\n' + DOME_PARS)
         .replace('#include <lights_fragment_end>', DOME_APPLY + '#include <lights_fragment_end>');

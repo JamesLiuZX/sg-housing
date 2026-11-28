@@ -2,10 +2,12 @@ import * as THREE from 'three';
 import { boundsOf, centroid, clearAreaSqm, frameOf, offsetPoly, openingsOf, pointInPoly, solidSpans, wallOnEdge } from '../plan/geometry';
 import type { Item, Opening, Plan, Pt, Wall, WallKind } from '../plan/types';
 import { buildField, type LightField } from './field';
-import { bakeFloor, bakeGroundShadow } from './floorTexture';
+import { LOOKS, bakeFloor, bakeGroundShadow, floorLook, floorUv, lookCanvas, planksAlongY, type FloorLook } from './floorTexture';
+import { withFixtures } from './fixtures';
 import { furnish } from './furniture';
-import { PAL, col, depthFor, shade, tableMaterial, type Uniforms } from './materials';
-import { Kit } from './mesh';
+import { PAL, col, depthFor, glowMaterial, shade, tableMaterial, type Uniforms } from './materials';
+import { Kit, holdable } from './mesh';
+import type { MirrorUniforms } from './reflection';
 
 export interface RoomAnchor {
   id: string;
@@ -38,8 +40,18 @@ export interface Built {
   caps: THREE.Mesh;
   /** Walls above door heads and the ceiling: seen only from inside, but always casting shadow. */
   shell: THREE.Mesh[];
+  /** The floor and what lies under it: the slab's edge and the table. Never drawn into the floor's own mirror. */
+  under: THREE.Object3D[];
+  /** The bloom round the windows, seen only under the ceiling. */
+  glow: THREE.Mesh;
+  /**
+   * Furniture meshes to hide when the flat is shown bare. The solid furniture is not among them: it holds
+   * the flat's own fittings too, and its shader shrinks away only the loose pieces (mesh.ts, `Hold`).
+   */
   furniture: THREE.Object3D[];
   lamps: THREE.Mesh;
+  /** The plan as built: its own items and lights, and the fittings derived from it (fixtures.ts). */
+  plan: Plan;
   anchors: RoomAnchor[];
   cuts: WallCut[];
   field: LightField;
@@ -58,6 +70,9 @@ export interface Built {
 }
 
 const BASE = 0.14;
+/** The skirting: its height, metres, and how far it stands off the wall, mm. */
+const SKIRT_H = 0.08;
+const SKIRT_T = 12;
 
 const RULE_COLOUR: Record<WallKind, number> = {
   external: PAL.ruleNo,
@@ -130,7 +145,10 @@ function ruleColour(wall: Wall): number {
   return RULE_COLOUR[wall.kind];
 }
 
-export function buildFlat(plan: Plan, u: Uniforms, maxAniso: number): Built {
+/** Builds the flat. With `mirror`, its glossy floors reflect the room while walking (reflection.ts). */
+export function buildFlat(plan: Plan, u: Uniforms, maxAniso: number, mirror?: MirrorUniforms): Built {
+  // The fittings every flat has, where the layout leaves them out: from here on, the plan as built.
+  plan = withFixtures(plan);
   const b = boundsOf(plan);
   const cx = (b.minX + b.maxX) / 2;
   const cy = (b.minY + b.maxY) / 2;
@@ -143,6 +161,7 @@ export function buildFlat(plan: Plan, u: Uniforms, maxAniso: number): Built {
 
   const field = buildField(plan, toWorld);
   u.uField.value = field.texture;
+  u.uFieldDir.value = field.direction;
   u.uFieldRect.value.copy(field.rect);
 
   // ── Walls ────────────────────────────────────────────────────────────────
@@ -151,8 +170,16 @@ export function buildFlat(plan: Plan, u: Uniforms, maxAniso: number): Built {
   const headQ = new Quads();
   const UP = new THREE.Vector3(0, 1, 0);
   const DOWN = new THREE.Vector3(0, -1, 0);
-  const white = col(PAL.wall);
+  const white = col(PAL.paint);
   const planInk = col(PAL.planLine);
+  const skirtCol = col(PAL.skirting);
+  /** Whether a point on the plan lies in a room that has a skirting: one finished in porcelain or vinyl. Tiled and screeded rooms do not. */
+  const skirted = (x: number, y: number) => {
+    const room = plan.rooms.find((r) => pointInPoly(x, y, r.poly));
+    if (!room) return false;
+    const look = floorLook(room.finish, room);
+    return look === 'porcelain' || look === 'planks';
+  };
 
   plan.walls.forEach((wall, wi) => {
     const f = frameOf(wall);
@@ -183,6 +210,22 @@ export function buildFlat(plan: Plan, u: Uniforms, maxAniso: number): Built {
       if (y0 > 0) into.quad([at(u0, -half, y0), at(u1, -half, y0), at(u1, half, y0), at(u0, half, y0)], DOWN, white, rule, delay, wi);
       if (capHex === null) into.quad([at(u0, -half, y1), at(u1, -half, y1), at(u1, half, y1), at(u0, half, y1)], UP, white, rule, delay, wi);
       else mark(u0, u1, -half, half, y1, col(capHex), lift, 0);
+      if (y0 <= 0 && wall.kind !== 'parapet') skirt(u0, u1);
+    };
+
+    /** The skirting along each face of a stretch of wall that fronts a room with one: SKIRT_H tall, SKIRT_T proud. */
+    const skirt = (u0: number, u1: number) => {
+      const mid = (u0 + u1) / 2;
+      for (const side of [1, -1]) {
+        const probe = side * (half + 150);
+        if (!skirted(wall.a[0] + f.dx * mid + f.nx * probe, wall.a[1] + f.dy * mid + f.ny * probe)) continue;
+        const v0 = side * half;
+        const v1 = side * (half + SKIRT_T);
+        wallQ.quad([at(u0, v1, 0), at(u1, v1, 0), at(u1, v1, SKIRT_H), at(u0, v1, SKIRT_H)], side > 0 ? nIn : nOut, skirtCol, rule, delay, wi);
+        wallQ.quad([at(u0, v0, SKIRT_H), at(u1, v0, SKIRT_H), at(u1, v1, SKIRT_H), at(u0, v1, SKIRT_H)], UP, skirtCol, rule, delay, wi);
+        wallQ.quad([at(u0, v0, 0), at(u0, v1, 0), at(u0, v1, SKIRT_H), at(u0, v0, SKIRT_H)], dBack, skirtCol, rule, delay, wi);
+        wallQ.quad([at(u1, v0, 0), at(u1, v1, 0), at(u1, v1, SKIRT_H), at(u1, v0, SKIRT_H)], dFwd, skirtCol, rule, delay, wi);
+      }
     };
 
     let cursor = -half;
@@ -242,13 +285,18 @@ export function buildFlat(plan: Plan, u: Uniforms, maxAniso: number): Built {
       const [x, z] = toWorld(wall.a[0] + f.dx * o.at, wall.a[1] + f.dy * o.at);
       const w = o.w / 1000;
       const delay = delayOf(wall.a[0] + f.dx * (o.at + o.w / 2), wall.a[1] + f.dy * (o.at + o.w / 2));
+      // The side of the wall the window's room is on, for its sill: toward the wall's left normal, or away from it.
+      const room = o.type === 'window' ? plan.rooms.find((r) => r.id === o.room) : undefined;
+      const mid = o.at + o.w / 2;
+      const probe = wall.t / 2 + 150;
+      const inside = room && !pointInPoly(wall.a[0] + f.dx * mid + f.nx * probe, wall.a[1] + f.dy * mid + f.ny * probe, room.poly) ? -1 : 1;
       fit.place(
         x,
         z,
         -theta,
         delay,
         () => {
-          if (o.type === 'window') windowUnit(fit, w, (o.sill ?? 0) / 1000, (o.head ?? plan.height) / 1000);
+          if (o.type === 'window') windowUnit(fit, w, (o.sill ?? 0) / 1000, (o.head ?? plan.height) / 1000, wall.t / 1000, inside);
           else if (o.type === 'door') doorUnit(fit, o, w, wall.t / 1000);
         },
         { wall: wi }
@@ -264,18 +312,64 @@ export function buildFlat(plan: Plan, u: Uniforms, maxAniso: number): Built {
   fittings.customDepthMaterial = depthFor('rise', u);
   root.add(fittings);
 
+  // Each pane is a closed box, so drawing front faces only puts one surface of glass between the eye and the view.
   const glass = new THREE.Mesh(
     fit.glass.build(),
-    shade(new THREE.MeshLambertMaterial({ color: PAL.glass, transparent: true, depthWrite: false, side: THREE.DoubleSide }), u, { rise: true, fold: true, glass: true })
+    shade(new THREE.MeshLambertMaterial({ color: PAL.windowGlass, transparent: true, depthWrite: false }), u, { rise: true, fold: true, glass: true })
   );
   glass.renderOrder = 3;
   root.add(glass);
 
+  // The bloom round each window on its room side, a little in front of the wall (glowMaterial).
+  const gPos: number[] = [];
+  const gP: number[] = [];
+  const gHalf: number[] = [];
+  const gIn: number[] = [];
+  const gIdx: number[] = [];
+  const REACH = 0.45;
+  for (const o of plan.openings) {
+    if (o.type !== 'window') continue;
+    const wall = plan.walls.find((x) => x.id === o.wall);
+    const room = plan.rooms.find((r) => r.id === o.room);
+    if (!wall || !room) continue;
+    const f = frameOf(wall);
+    const mid = o.at + o.w / 2;
+    const probe = wall.t / 2 + 150;
+    const side = pointInPoly(wall.a[0] + f.dx * mid + f.nx * probe, wall.a[1] + f.dy * mid + f.ny * probe, room.poly) ? 1 : -1;
+    const sill = (o.sill ?? 0) / 1000;
+    const head = (o.head ?? plan.height) / 1000;
+    const halfW = o.w / 2000;
+    const halfH = (head - sill) / 2;
+    const cy0 = (sill + head) / 2;
+    const v = side * (wall.t / 2 + 4);
+    const base = gPos.length / 3;
+    for (const [px, py] of [
+      [-halfW - REACH, Math.max(0.01, sill - REACH) - cy0],
+      [halfW + REACH, Math.max(0.01, sill - REACH) - cy0],
+      [halfW + REACH, Math.min(H - 0.01, head + REACH) - cy0],
+      [-halfW - REACH, Math.min(H - 0.01, head + REACH) - cy0]
+    ]) {
+      const uu = mid + px * 1000;
+      const [x, z] = toWorld(wall.a[0] + f.dx * uu + f.nx * v, wall.a[1] + f.dy * uu + f.ny * v);
+      gPos.push(x, cy0 + py, z);
+      gP.push(px, py);
+      gHalf.push(halfW, halfH);
+      gIn.push(f.nx * side, f.ny * side);
+    }
+    gIdx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+  const glowGeo = new THREE.BufferGeometry();
+  glowGeo.setAttribute('position', new THREE.Float32BufferAttribute(gPos, 3));
+  glowGeo.setAttribute('aP', new THREE.Float32BufferAttribute(gP, 2));
+  glowGeo.setAttribute('aHalf', new THREE.Float32BufferAttribute(gHalf, 2));
+  glowGeo.setAttribute('aIn', new THREE.Float32BufferAttribute(gIn, 2));
+  glowGeo.setIndex(gIdx);
+  const glow = new THREE.Mesh(glowGeo, glowMaterial(u));
+  glow.renderOrder = 4;
+  root.add(glow);
+
   // ── Floor, base and ceiling ──────────────────────────────────────────────
   const bake = bakeFloor(plan);
-  const tex = new THREE.CanvasTexture(bake.canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = maxAniso;
   const aoTex = new THREE.CanvasTexture(bake.ao);
   const [rx, rz] = toWorld(bake.minX, bake.minY);
   const rect = new THREE.Vector4(rx, rz, bake.sizeX / 1000, bake.sizeY / 1000);
@@ -295,12 +389,15 @@ export function buildFlat(plan: Plan, u: Uniforms, maxAniso: number): Built {
   ]);
   const floorPolys = [outer, ...slabPolys];
 
-  const flat = (polys: Pt[][], y: number, up: boolean, grow = 0) => {
+  /** Flat polygons at height y facing up or down, each with texture coordinates from its own `uv` (plan mm in), if given. */
+  const flat = (polys: (Pt[] | { poly: Pt[]; uv: (x: number, y: number) => [number, number] })[], y: number, up: boolean, grow = 0) => {
     const pos: number[] = [];
     const nor: number[] = [];
     const uv: number[] = [];
     const idx: number[] = [];
-    for (const src of polys) {
+    for (const item of polys) {
+      const src = Array.isArray(item) ? item : item.poly;
+      const uvOf = Array.isArray(item) ? null : item.uv;
       const poly = grow ? offsetPoly(src, -grow) : src;
       const base = pos.length / 3;
       const pts = poly.map(([x, yy]) => new THREE.Vector2(x, yy));
@@ -308,7 +405,7 @@ export function buildFlat(plan: Plan, u: Uniforms, maxAniso: number): Built {
         const [wx, wz] = toWorld(x, yy);
         pos.push(wx, y, wz);
         nor.push(0, up ? 1 : -1, 0);
-        uv.push((wx - rect.x) / rect.z, 1 - (wz - rect.y) / rect.w);
+        if (uvOf) uv.push(...uvOf(x, yy));
       }
       for (const [a, b2, c] of THREE.ShapeUtils.triangulateShape(pts, [])) {
         // Wind each triangle to agree with its normal, whichever way the outline was drawn.
@@ -324,20 +421,84 @@ export function buildFlat(plan: Plan, u: Uniforms, maxAniso: number): Built {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    if (uv.length) g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setIndex(idx);
     return g;
   };
 
-  const floorMat = shade(new THREE.MeshLambertMaterial({ map: tex }), u, {
-    field: true,
-    soft: true,
-    reveal: { rect, origin: new THREE.Vector2(ex, ez), reach: reach / 1000 },
-    contact: aoTex
-  });
-  const floor = new THREE.Mesh(flat(floorPolys, 0, true), floorMat);
-  floor.receiveShadow = true;
-  root.add(floor);
+  // Each finish is its own mesh, with one seamless repeat of its pattern at true size. Tiles run on one grid
+  // from the inner face of the outline's walls, so open-plan rooms in the same tile meet without a seam.
+  const ox = Math.min(...plan.outline.map((p) => p[0])) + 100;
+  const oy = Math.min(...plan.outline.map((p) => p[1])) + 100;
+  const byLook = new Map<FloorLook, { poly: Pt[]; uv: (x: number, y: number) => [number, number] }[]>();
+  const lay = (look: FloorLook, poly: Pt[], origin: Pt, alongY = false) => {
+    if (!byLook.has(look)) byLook.set(look, []);
+    byLook.get(look)!.push({ poly, uv: (x, y) => floorUv(look, x, y, origin, alongY) });
+  };
+  for (const room of plan.rooms) {
+    const look = floorLook(room.finish, room);
+    // Boards start from the room's own corner and run along its longer side.
+    if (look === 'planks') lay(look, room.poly, [Math.min(...room.poly.map((p) => p[0])), Math.min(...room.poly.map((p) => p[1]))], planksAlongY(room.poly));
+    else lay(look, room.poly, [ox, oy]);
+  }
+  slabPolys.forEach((poly, i) => lay(floorLook(plan.slabs[i].finish), poly, [poly[0][0], poly[0][1]]));
+
+  const floorTex = new Map<HTMLCanvasElement, THREE.CanvasTexture>();
+  const texFor = (look: FloorLook) => {
+    const canvas = lookCanvas(look);
+    let t = floorTex.get(canvas);
+    if (!t) {
+      t = new THREE.CanvasTexture(canvas);
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      // Enough to keep the grout crisp toward a far wall; more costs a phone (and a software renderer) far more for little.
+      t.anisotropy = Math.min(4, maxAniso);
+      floorTex.set(canvas, t);
+    }
+    return t;
+  };
+  const floorFeatures = { field: true, soft: true, reveal: { origin: new THREE.Vector2(ex, ez), reach: reach / 1000 }, contact: { map: aoTex, rect } };
+  const floorMat = (look: FloorLook) => {
+    const { gloss, rough, tint } = LOOKS[look];
+    const shine = mirror && gloss > 0 ? { mirror: { uniforms: mirror, gloss, rough } } : {};
+    return shade(new THREE.MeshLambertMaterial({ map: texFor(look), color: tint }), u, { ...floorFeatures, ...shine });
+  };
+  const floors: THREE.Mesh[] = [];
+  for (const [look, polys] of byLook) {
+    const mesh = new THREE.Mesh(flat(polys, 0, true), floorMat(look));
+    mesh.receiveShadow = true;
+    mesh.userData.look = look;
+    floors.push(mesh);
+    root.add(mesh);
+  }
+  // Rooms meet on wall centrelines, so a doorway between two rooms is floored by both. A doorway in an outer
+  // wall is not, out to the wall's outer face: a threshold there, in the finish of the room it opens from,
+  // held a little back in depth so where it overlaps a room's floor the room's wins. Small, so cheap; a
+  // whole-floor underlay instead would be shaded in full under every room on a software renderer.
+  const sills: { poly: Pt[]; uv: (x: number, y: number) => [number, number] }[] = [];
+  for (const o of plan.openings) {
+    if (o.type === 'window') continue;
+    const wall = plan.walls.find((x) => x.id === o.wall);
+    if (!wall) continue;
+    const f = frameOf(wall);
+    const mid = o.at + o.w / 2;
+    const probe = wall.t / 2 + 150;
+    const side = (s: number): Pt => [wall.a[0] + f.dx * mid + f.nx * probe * s, wall.a[1] + f.dy * mid + f.ny * probe * s];
+    const inL = pointInPoly(...side(1), plan.outline);
+    const inR = pointInPoly(...side(-1), plan.outline);
+    if (inL === inR) continue;
+    const half = wall.t / 2;
+    const corner = (uu: number, v: number): Pt => [wall.a[0] + f.dx * uu + f.nx * v, wall.a[1] + f.dy * uu + f.ny * v];
+    sills.push({ poly: [corner(o.at, -half), corner(o.at + o.w, -half), corner(o.at + o.w, half), corner(o.at, half)], uv: (x, y) => floorUv('porcelain', x, y, [ox, oy]) });
+  }
+  const base = new THREE.Mesh(flat(sills, 0, true), floorMat('porcelain'));
+  const baseMat = base.material as THREE.Material;
+  baseMat.polygonOffset = true;
+  baseMat.polygonOffsetFactor = 1;
+  baseMat.polygonOffsetUnits = 4;
+  base.receiveShadow = true;
+  base.visible = sills.length > 0;
+  root.add(base);
 
   // The slab edge, so the model sits on the table like a cut section.
   const edgeQ = new Quads();
@@ -366,7 +527,7 @@ export function buildFlat(plan: Plan, u: Uniforms, maxAniso: number): Built {
 
   // The ceiling faces down, so from above it is culled before it costs anything; it still
   // casts from both sides, which is what keeps the sun to the windows.
-  const ceilMat = shade(new THREE.MeshLambertMaterial({ color: 0xfbfaf6, transparent: true, opacity: 0 }), u, { field: true });
+  const ceilMat = shade(new THREE.MeshLambertMaterial({ color: PAL.paint, transparent: true, opacity: 0 }), u, { field: true });
   ceilMat.colorWrite = false;
   ceilMat.depthWrite = false;
   ceilMat.shadowSide = THREE.DoubleSide;
@@ -403,14 +564,14 @@ export function buildFlat(plan: Plan, u: Uniforms, maxAniso: number): Built {
     return best;
   };
   const kit = new Kit();
-  furnish(kit, plan.items, toWorld, delayOf, wallOf);
+  furnish(kit, plan, toWorld, delayOf, wallOf);
   const furn = new THREE.Mesh(
     kit.solid.build(),
-    shade(new THREE.MeshLambertMaterial({ vertexColors: true }), u, { pop: true, fold: true, field: true, foot: 0.14, soft: true })
+    holdable(shade(new THREE.MeshLambertMaterial({ vertexColors: true }), u, { pop: true, fold: true, field: true, foot: 0.14, soft: true }), u)
   );
   furn.castShadow = true;
   furn.receiveShadow = true;
-  furn.customDepthMaterial = depthFor('pop', u);
+  furn.customDepthMaterial = holdable(depthFor('pop', u), u);
   root.add(furn);
 
   const furnGlass = new THREE.Mesh(
@@ -422,10 +583,10 @@ export function buildFlat(plan: Plan, u: Uniforms, maxAniso: number): Built {
 
   const lamps = new THREE.Mesh(
     kit.lamp.build(),
-    shade(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0xffc27a, emissiveIntensity: 0 }), u, { pop: true, field: true })
+    holdable(shade(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0xffc27a, emissiveIntensity: 0 }), u, { pop: true, field: true }), u)
   );
   lamps.castShadow = true;
-  lamps.customDepthMaterial = depthFor('pop', u);
+  lamps.customDepthMaterial = holdable(depthFor('pop', u), u);
   root.add(lamps);
 
   // ── Anchors and cuts ─────────────────────────────────────────────────────
@@ -489,8 +650,11 @@ export function buildFlat(plan: Plan, u: Uniforms, maxAniso: number): Built {
     root,
     caps,
     shell: [heads, ceiling],
-    furniture: [furn, furnGlass, lamps],
+    under: [...floors, base, edge, ground],
+    glow,
+    furniture: [furnGlass, lamps],
     lamps,
+    plan,
     anchors,
     cuts,
     field,
@@ -511,7 +675,7 @@ export function buildFlat(plan: Plan, u: Uniforms, maxAniso: number): Built {
         else mat?.dispose();
         if (mesh.customDepthMaterial) mesh.customDepthMaterial.dispose();
       });
-      tex.dispose();
+      for (const t of floorTex.values()) t.dispose();
       aoTex.dispose();
       gTex.dispose();
       field.dispose();
@@ -563,30 +727,99 @@ function doorSymbol(o: Opening, t: number, quad: (pts: [number, number][]) => vo
   }
 }
 
-/** A window in the frame of its wall: x along the wall from the opening's start, z across it. */
-function windowUnit(k: Kit, w: number, sill: number, head: number): void {
-  const p = 0.045;
-  const dp = 0.07;
+/**
+ * An HDB window in the frame of its wall: x along the wall from the opening's start, z across it, metres.
+ * Slim powder-coated aluminium: an outer frame divided into bays about 600 mm wide, each a casement sash
+ * with its own frame and a small lever handle on its closing side; on a window tall enough, a transom
+ * with top-hung vents over it; on one that comes down to a low parapet, a rail at a metre with a fixed
+ * pane under it. Grey-green glass, and a sill on the room's side (`inside`: +1 toward the wall's left normal).
+ */
+function windowUnit(k: Kit, w: number, sill: number, head: number, t: number, inside: number): void {
+  const FR = 0.04;
+  const FD = 0.07;
+  const SR = 0.028;
+  const SD = 0.045;
+  const bar = FR * 0.9;
+  const sz = inside * 0.012;
+  const al = PAL.alu;
   const h = head - sill;
-  k.box(w, p, dp, w / 2, sill, 0, PAL.frame, 0.004);
-  k.box(w, p, dp, w / 2, head - p, 0, PAL.frame, 0.004);
-  k.box(p, h, dp, p / 2, sill, 0, PAL.frame, 0.004);
-  k.box(p, h, dp, w - p / 2, sill, 0, PAL.frame, 0.004);
-  const panes = Math.max(1, Math.round(w / 0.62));
-  for (let i = 1; i < panes; i++) k.box(p * 0.8, h, dp * 0.8, (w / panes) * i, sill, 0, PAL.frame, 0.004);
-  if (h > 1.6) k.box(w, p * 0.8, dp * 0.8, w / 2, sill + 0.5, 0, PAL.frame, 0.004);
-  k.box(w - p * 2, h - p * 2, 0.008, w / 2, sill + p, 0, PAL.glass, 0, undefined, 'glass');
+  const inner = w - 2 * FR;
+  k.box(w, FR, FD, w / 2, sill, 0, al, 0.004);
+  k.box(w, FR, FD, w / 2, head - FR, 0, al, 0.004);
+  k.box(FR, h, FD, FR / 2, sill, 0, al, 0.004);
+  k.box(FR, h, FD, w - FR / 2, sill, 0, al, 0.004);
+  const bays = Math.max(1, Math.round(inner / 0.6));
+  const bay = inner / bays;
+  for (let i = 1; i < bays; i++) k.box(bar, h - 2 * FR, FD, FR + bay * i, sill + FR, 0, al, 0.004);
+  let lo = sill + FR;
+  let hi = head - FR;
+  if (sill < 0.8 && 1.0 - sill > 0.25 && head - 1.0 > 1.0) {
+    k.box(inner, bar, FD, w / 2, 1.0 - bar / 2, 0, al, 0.004);
+    lo = 1.0 + bar / 2;
+  }
+  let vent: [number, number] | null = null;
+  if (hi - lo > 1.05) {
+    const yt = hi - 0.42;
+    k.box(inner, bar, FD, w / 2, yt - bar / 2, 0, al, 0.004);
+    vent = [yt + bar / 2, hi];
+    hi = yt - bar / 2;
+  }
+  /** A sash's own frame inside its bay, standing a little into the room, with a handle at `handle` along it if it has one. */
+  const sash = (x0: number, x1: number, ya: number, yb: number, handle: number | null) => {
+    const sw = x1 - x0;
+    const sh = yb - ya;
+    if (sw < 0.1 || sh < 0.1) return;
+    k.box(sw, SR, SD, (x0 + x1) / 2, ya, sz, al, 0.003);
+    k.box(sw, SR, SD, (x0 + x1) / 2, yb - SR, sz, al, 0.003);
+    k.box(SR, sh, SD, x0 + SR / 2, ya, sz, al, 0.003);
+    k.box(SR, sh, SD, x1 - SR / 2, ya, sz, al, 0.003);
+    if (handle !== null) k.box(0.016, 0.11, 0.018, handle, (ya + yb) / 2 - 0.055, sz + inside * (SD / 2 + 0.009), PAL.aluDark, 0.004);
+  };
+  for (let i = 0; i < bays; i++) {
+    const x0 = FR + bay * i + (i > 0 ? bar / 2 : 0);
+    const x1 = FR + bay * (i + 1) - (i < bays - 1 ? bar / 2 : 0);
+    // Neighbouring casements open away from each other, so each handle is on the side they close against.
+    sash(x0, x1, lo, hi, i % 2 === 0 ? x1 - SR - 0.012 : x0 + SR + 0.012);
+    if (vent) sash(x0, x1, vent[0], vent[1], null);
+  }
+  k.box(inner, h - 2 * FR, 0.006, w / 2, sill + FR, 0, PAL.windowGlass, 0, undefined, 'glass');
+  // The sill: from the frame to a little proud of the wall, on the room's side.
+  if (sill > 0.05) {
+    const depth = t / 2 - FD / 2 + 0.025;
+    k.box(w + 0.06, 0.022, depth, w / 2, sill - 0.022, inside * (FD / 2 + depth / 2), PAL.sill, 0.004);
+  }
 }
 
-/** A door leaf, drawn open, plus the gate for a main door. */
+/**
+ * A doorway's frame, its leaf drawn open, and the gate for a main door. The frame lines the opening (jambs
+ * and a head) and, for a timber or laminate door, has an architrave round it on both faces of the wall.
+ */
 function doorUnit(k: Kit, o: Opening, w: number, t: number): void {
-  const leafH = (o.head ?? 2100) / 1000 - 0.03;
+  const head = (o.head ?? 2100) / 1000;
+  const J = 0.03;
+  const leafH = head - J - 0.006;
   const into = o.into ?? 1;
   const hingeAtStart = (o.hinge ?? 'start') === 'start';
-  const hx = hingeAtStart ? 0.01 : w - 0.01;
+  const hx = hingeAtStart ? J + 0.003 : w - J - 0.003;
   const cx = hingeAtStart ? 1 : -1;
   const hz = into * (t / 2 - 0.025);
-  const lw = w - 0.02;
+  const lw = w - 2 * J - 0.006;
+  const kind = o.leaf ?? 'room';
+  const frameHex = { timber: PAL.walnut, room: PAL.laminate, fold: PAL.bifold, glass: PAL.alu, steel: PAL.steel }[kind];
+
+  k.box(J, head, t + 0.004, J / 2, 0, 0, frameHex, 0.003);
+  k.box(J, head, t + 0.004, w - J / 2, 0, 0, frameHex, 0.003);
+  k.box(w, J, t + 0.004, w / 2, head - J, 0, frameHex, 0.003);
+  if (kind === 'room' || kind === 'timber') {
+    const A = 0.07;
+    const AT = 0.012;
+    for (const s of [-1, 1]) {
+      const z = s * (t / 2 + AT / 2);
+      k.box(A, head - J + A, AT, J - A / 2, 0, z, frameHex, 0.003);
+      k.box(A, head - J + A, AT, w - J + A / 2, 0, z, frameHex, 0.003);
+      k.box(w - 2 * J + 2 * A, A, AT, w / 2, head - J, z, frameHex, 0.003);
+    }
+  }
 
   const leaf = (len: number, fromX: number, fromZ: number, deg: number, side: number, draw: (len: number) => void) => {
     const a = (deg * Math.PI) / 180;
@@ -595,24 +828,31 @@ function doorUnit(k: Kit, o: Opening, w: number, t: number): void {
     k.sub(fromX + (dx * len) / 2, 0, fromZ + (dz * len) / 2, Math.atan2(-dz, dx), () => draw(len));
     return [fromX + dx * len, fromZ + dz * len] as const;
   };
-  const handles = (len: number, hex: number) => {
-    for (const s of [-1, 1]) k.box(0.13, 0.022, 0.03, len / 2 - 0.1, 1.0, s * 0.035, hex, 0.008);
+  /** A lever handle on each face of a leaf `th` thick: a round rose, a short neck, and the lever turned toward the hinge. */
+  const levers = (len: number, th: number, hex: number) => {
+    const x = len / 2 - 0.065;
+    for (const s of [-1, 1]) {
+      const z = s * (th / 2);
+      k.cyl(0.026, 0.026, 0.008, x, 1.0, z + s * 0.004, hex, 16, [Math.PI / 2, 0, 0]);
+      k.box(0.016, 0.016, 0.03, x, 0.992, z + s * 0.019, hex, 0.004);
+      k.box(0.13, 0.018, 0.018, x - 0.057, 0.991, z + s * 0.034, hex, 0.006);
+    }
   };
 
   switch (o.leaf) {
     case 'fold': {
-      const [mx, mz] = leaf(lw / 2, hx, hz, 72, into, (len) => k.box(len, leafH, 0.03, 0, 0, 0, PAL.white, 0.004));
-      leaf(lw / 2, mx, mz, 72, -into, (len) => k.box(len, leafH, 0.03, 0, 0, 0, PAL.white, 0.004));
+      const [mx, mz] = leaf(lw / 2, hx, hz, 72, into, (len) => k.box(len, leafH, 0.03, 0, 0, 0, PAL.bifold, 0.004));
+      leaf(lw / 2, mx, mz, 72, -into, (len) => k.box(len, leafH, 0.03, 0, 0, 0, PAL.bifold, 0.004));
       break;
     }
     case 'glass':
       leaf(lw, hx, hz, o.angle ?? 84, into, (len) => {
         const bar = 0.05;
-        k.box(len, bar, 0.035, 0, 0, 0, PAL.frame, 0.004);
-        k.box(len, bar, 0.035, 0, leafH - bar, 0, PAL.frame, 0.004);
-        for (const s of [-1, 1]) k.box(bar, leafH, 0.035, s * (len / 2 - bar / 2), 0, 0, PAL.frame, 0.004);
-        k.box(len - bar * 2, leafH - bar * 2, 0.008, 0, bar, 0, PAL.glass, 0, undefined, 'glass');
-        handles(len, PAL.steel);
+        k.box(len, bar, 0.035, 0, 0, 0, PAL.alu, 0.004);
+        k.box(len, bar, 0.035, 0, leafH - bar, 0, PAL.alu, 0.004);
+        for (const s of [-1, 1]) k.box(bar, leafH, 0.035, s * (len / 2 - bar / 2), 0, 0, PAL.alu, 0.004);
+        k.box(len - bar * 2, leafH - bar * 2, 0.008, 0, bar, 0, PAL.windowGlass, 0, undefined, 'glass');
+        levers(len, 0.035, PAL.steel);
       });
       break;
     case 'steel':
@@ -625,9 +865,9 @@ function doorUnit(k: Kit, o: Opening, w: number, t: number): void {
     default: {
       const timber = o.leaf === 'timber';
       leaf(lw, hx, hz, o.angle ?? 82, into, (len) => {
-        k.box(len, leafH, 0.042, 0, 0, 0, timber ? PAL.walnut : PAL.white, 0.005);
+        k.box(len, leafH, 0.042, 0, 0, 0, timber ? PAL.walnut : PAL.laminate, 0.005);
         if (timber) for (const y of [0.25, 1.1]) k.box(len - 0.2, 0.7, 0.048, 0, y, 0, 0x86654a, 0.004);
-        handles(len, timber ? PAL.dark : PAL.steel);
+        levers(len, timber ? 0.048 : 0.042, timber ? PAL.dark : PAL.steel);
       });
     }
   }

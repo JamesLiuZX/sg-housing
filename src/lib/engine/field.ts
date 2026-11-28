@@ -14,12 +14,21 @@ import type { Plan } from '../plan/types';
  * - b, daylight: how much of the sky a spot can see through the windows. Used
  *   when walking, where the ceiling is in place.
  * - a, indoors.
+ *
+ * A second texture says where that daylight comes from: the mean direction
+ * toward the windows a spot sees (r, g: plan x and y, from -1 to 1) and how
+ * much of the light comes from that one side (b: 1 for a single window, near
+ * 0 between two facing ones). With it a wall that faces the window is lit, the
+ * wall the window is in stays in its own shade, and the ceiling, which sees
+ * only the floor, is darker than both, as in a photograph of a room.
  */
 const CELL = 100;
 /** Bounce is stored scaled up, so a sunny room's share fills the eight bits. */
 export const BOUNCE_SCALE = 10;
 /** Lamplight is stored scaled, so the pool under a ceiling bulb sits near 0.6. */
 const LAMP_SCALE = 3;
+/** The direction texture's alpha holds one over the distance to the windows, per metre, divided by this. */
+export const NEAR_SCALE = 4;
 
 interface Win {
   /** Centre on the wall line and inward unit normal, plan mm. */
@@ -33,6 +42,8 @@ interface Win {
 
 export interface LightField {
   texture: THREE.DataTexture;
+  /** Where the daylight comes from, per cell: direction toward the windows (r, g) and how one-sided it is (b). */
+  direction: THREE.DataTexture;
   /** World rectangle the texture covers: x, z, width, depth. */
   rect: THREE.Vector4;
   /** Re-spreads the bounced sun. The direction points at the sun, in world axes. */
@@ -148,11 +159,20 @@ export function buildField(plan: Plan, toWorld: (x: number, y: number) => [numbe
     wins.push({ x, y, nx: f.nx * toLeft, ny: f.ny * toLeft, area, zone: -1 });
   }
   const day = new Float32Array(n);
+  // The same light as a vector toward the windows it comes from, and its total, for the direction texture.
+  const towardX = new Float32Array(n);
+  const towardY = new Float32Array(n);
+  const weight = new Float32Array(n);
+  /** One over the distance to the windows, weighted as the light is: how steeply their light comes down. */
+  const near = new Float32Array(n);
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const i = r * cols + c;
       if (!inside[i] || wall[i]) continue;
       let sum = 0;
+      let tx = 0;
+      let ty = 0;
+      let inv = 0;
       for (const w of wins) {
         const rx = (cx(c) - w.x) / 1000;
         const ry = (cy(r) - w.y) / 1000;
@@ -162,9 +182,18 @@ export function buildField(plan: Plan, toWorld: (x: number, y: number) => [numbe
         if (blocked(c, r, wc, wr, 3)) continue;
         const d2 = rx * rx + ry * ry;
         // The window as seen from here, a metre below its middle: area, foreshortening, distance.
-        sum += (w.area * (along / Math.sqrt(d2))) / (Math.PI * (d2 + 1));
+        const s = (w.area * (along / Math.sqrt(d2))) / (Math.PI * (d2 + 1));
+        sum += s;
+        const d = Math.sqrt(d2);
+        tx -= (s * rx) / d;
+        ty -= (s * ry) / d;
+        inv += s / Math.max(d, 0.3);
       }
       day[i] = 1 - Math.exp(-6 * sum);
+      towardX[i] = tx;
+      towardY[i] = ty;
+      weight[i] = sum;
+      near[i] = inv;
     }
   }
 
@@ -220,6 +249,25 @@ export function buildField(plan: Plan, toWorld: (x: number, y: number) => [numbe
   fillWalls(lamp, wall, cols, rows);
   fillWalls(day, wall, cols, rows);
   spread(day, cols, rows, inside, 1);
+  for (const v of [towardX, towardY, weight, near]) {
+    fillWalls(v, wall, cols, rows);
+    spread(v, cols, rows, inside, 2);
+  }
+  const dirData = new Uint8Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    const len = Math.hypot(towardX[i], towardY[i]);
+    const one = weight[i] > 1e-6 ? Math.min(1, len / weight[i]) : 0;
+    dirData[i * 4] = Math.round((len > 1e-9 ? towardX[i] / len : 0) * 127.5 + 127.5);
+    dirData[i * 4 + 1] = Math.round((len > 1e-9 ? towardY[i] / len : 0) * 127.5 + 127.5);
+    dirData[i * 4 + 2] = Math.round(one * 255);
+    // One over the distance, per metre, stored as a quarter so up to 4 fits.
+    dirData[i * 4 + 3] = Math.round(Math.min(1, (weight[i] > 1e-6 ? near[i] / weight[i] : 0) / NEAR_SCALE) * 255);
+  }
+  const direction = new THREE.DataTexture(dirData, cols, rows, THREE.RGBAFormat, THREE.UnsignedByteType);
+  direction.magFilter = THREE.LinearFilter;
+  direction.minFilter = THREE.LinearFilter;
+  direction.wrapS = direction.wrapT = THREE.ClampToEdgeWrapping;
+  direction.needsUpdate = true;
 
   const data = new Uint8Array(n * 4);
   const enc = (v: number) => Math.round(Math.sqrt(Math.min(1, Math.max(0, v))) * 255);
@@ -242,6 +290,7 @@ export function buildField(plan: Plan, toWorld: (x: number, y: number) => [numbe
 
   return {
     texture,
+    direction,
     rect,
     setSun(dir) {
       amount.fill(0);
@@ -264,6 +313,7 @@ export function buildField(plan: Plan, toWorld: (x: number, y: number) => [numbe
     },
     dispose() {
       texture.dispose();
+      direction.dispose();
     }
   };
 }

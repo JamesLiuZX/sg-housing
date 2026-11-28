@@ -1,6 +1,6 @@
-import type { Item } from '../plan/types';
+import type { Item, Plan } from '../plan/types';
 import { PAL } from './materials';
-import type { Kit, LeafSpec, PlaceOptions, Vec3 } from './mesh';
+import type { Hold, Kit, LeafSpec, PlaceOptions, Vec3 } from './mesh';
 
 const HALF = Math.PI / 2;
 const turn = { S: 0, E: HALF, N: Math.PI, W: -HALF } as const;
@@ -13,6 +13,8 @@ const GOLDEN = 2.39996;
 interface Setting {
   /** The counter the rice cooker and kettle stand on: a plain run if the kitchen has one, else the hob's. */
   appliances: Item | null;
+  /** Floor to ceiling, metres: built-ins run up to it and ceiling fittings hang from it. */
+  height: number;
 }
 
 type Maker = (k: Kit, it: Item, set: Setting) => void;
@@ -27,28 +29,38 @@ const num = (it: Item, key: string): number | null => {
 const wobble = (i: number) => (((i * 7919 + 17) % 23) / 11 - 1);
 
 /**
- * Tones the palette does not name, each one step from the palette colour it
- * is made from, so the model keeps to its few colours.
+ * Tones the palette does not name, each a step from a palette colour, so the
+ * model keeps to its few finishes: timber, off-white, warm grey, charcoal.
  */
 const TONE = {
   /** Walnut, darker: potting soil. */
-  soil: 0x5b4535,
+  soil: 0x4c3f34,
   /** Leaf, deeper: older leaves low on a plant, and stalks. */
-  leafDeep: 0x4f7a55,
+  leafDeep: 0x435b45,
   /** Leaf, paler: the underside of every leaf. */
-  leafPale: 0x9fb994,
-  /** Sage, lighter: the daybed's cushions. */
-  sageLight: 0xa7b5a2,
+  leafPale: 0x929f8a,
   /** Near black: a television's glass and a glass hob. */
-  screen: 0x17181b,
-  hob: 0x1c1d20,
+  screen: 0x141518,
+  hob: 0x18191b,
   /** Steel, pale: a fridge's body and doors, and a washer's door glass. */
-  appliance: 0xdfe1e2,
-  applianceDoor: 0xe9ebec,
-  porthole: 0x35404a,
-  /** The field inside a rug's border. */
-  rugField: 0xdfe2e4,
-  rugFieldWarm: 0xe3d3c0
+  appliance: 0xd5d7d8,
+  applianceDoor: 0xdfe1e2,
+  porthole: 0x343a40,
+  /** A rug's field and its border a shade deeper: grey, and an oatmeal one for the study. */
+  rugField: 0xd2cdc4,
+  rugBorder: 0xbab4aa,
+  rugFieldWarm: 0xcbc1b2,
+  rugBorderWarm: 0xb3a894,
+  /** The black quartz worktop of a kitchen. */
+  worktop: 0x242528,
+  /** A built-in's carcass, seen only in the hairlines between its doors. */
+  gap: 0xbfbcb6,
+  /** Day curtains: an unbleached sheer. */
+  curtain: 0xe2ded6,
+  /** A duvet in pale grey cotton. */
+  duvet: 0xdcdad5,
+  /** A ceiling fan's motor and blades: matt white, a shade off the ceiling, so it reads and then recedes. */
+  fan: 0xe2e0db
 } as const;
 
 /** Half-widths of leaves from stalk to tip, as fractions of the widest. */
@@ -67,24 +79,24 @@ const LEAF = {
 
 type Profile = readonly (readonly [number, number])[];
 
-/** A dinner plate: a foot, a rim, a shallow well. Radius and height, metres. */
-const PLATE: Profile = [[0, 0], [0.075, 0], [0.12, 0.016], [0.108, 0.019], [0, 0.008]];
-/** A wide shallow fruit bowl. */
+/** A wide shallow ceramic bowl. Radius and height, metres. */
 const BOWL: Profile = [[0, 0], [0.06, 0], [0.135, 0.065], [0.128, 0.07], [0.055, 0.012], [0, 0.012]];
-/** A vessel basin standing on a vanity top. */
+/** A vessel basin standing on a basin top. */
 const BASIN: Profile = [[0, 0], [0.11, 0], [0.16, 0.05], [0.178, 0.12], [0.17, 0.126], [0.148, 0.07], [0.09, 0.032], [0, 0.027]];
 /** A toilet pan from the floor: foot, bowl, rim, then down the inside to the water. Stretched front to back when used. */
 const PAN: Profile = [[0, 0], [0.1, 0], [0.105, 0.05], [0.115, 0.2], [0.165, 0.33], [0.178, 0.385], [0.17, 0.395], [0.13, 0.36], [0.07, 0.29], [0, 0.275]];
-/** A coffee table's tulip base. */
-const PEDESTAL: Profile = [[0, 0], [0.2, 0], [0.205, 0.008], [0.19, 0.02], [0.065, 0.06], [0.042, 0.12], [0.04, 0.27], [0.07, 0.335], [0.15, 0.36], [0, 0.36]];
-/** A dome pendant shade, closed underneath by its diffuser. */
-const DOME: Profile = [[0, 0.004], [0.205, 0.004], [0.235, 0], [0.228, 0.035], [0.19, 0.11], [0.12, 0.175], [0.05, 0.208], [0, 0.212]];
+/** A pendant's metal dome, open underneath where its diffuser is. */
+const DOME: Profile = [[0.226, 0], [0.233, 0.006], [0.226, 0.035], [0.19, 0.11], [0.12, 0.175], [0.05, 0.208], [0, 0.212]];
 /** A tapered drum lampshade. */
 const DRUM: Profile = [[0, 0], [0.182, 0], [0.186, 0.006], [0.15, 0.28], [0.146, 0.286], [0, 0.286]];
 /** A bedside lamp's ceramic base. */
 const JAR: Profile = [[0, 0], [0.045, 0], [0.062, 0.05], [0.066, 0.1], [0.045, 0.155], [0.014, 0.175], [0, 0.175]];
 /** A reading lamp's shade, closed at its mouth. */
 const CONE: Profile = [[0, 0], [0.068, 0], [0.066, 0.012], [0.04, 0.09], [0.016, 0.11], [0, 0.112]];
+/** A cup. */
+const CUP: Profile = [[0, 0], [0.032, 0], [0.036, 0.065], [0.031, 0.065], [0.029, 0.01], [0, 0.01]];
+/** A ceiling fan's motor: a flattened drum, eased at its edges. */
+const MOTOR: Profile = [[0, 0], [0.1, 0], [0.135, 0.02], [0.142, 0.05], [0.12, 0.085], [0.04, 0.1], [0, 0.1]];
 
 /** Where along a polyline of points a height falls, by straight steps: good enough to set a stalk on a trunk. */
 function along(pts: readonly Vec3[], y: number): [number, number] {
@@ -236,7 +248,8 @@ function chilli(k: Kit, x: number, y0: number, z: number): void {
 
 // ── Small things ───────────────────────────────────────────────────────────
 
-const SPINES = [PAL.ink, PAL.cream, PAL.sageDark, PAL.linen, PAL.walnut, PAL.inkLight, PAL.white, PAL.orange];
+/** Book spines: the cloth and paper colours of an ordinary shelf, none of them loud. */
+const SPINES = [PAL.ink, PAL.cream, PAL.linen, PAL.walnut, PAL.inkLight, PAL.white, PAL.sageDark, PAL.fabric];
 
 /** A row of books standing on y0 from x0 to the right, filling at most `room` metres; returns the width used. */
 function books(k: Kit, x0: number, y0: number, z: number, room: number, seed: number, depth = 0.15): number {
@@ -263,12 +276,21 @@ function stack(k: Kit, x: number, y0: number, z: number, n: number, seed: number
   }
 }
 
+/** The box of tissues that every table here has, turned by `yaw`. */
+function tissues(k: Kit, x: number, y0: number, z: number, yaw: number): void {
+  k.sub(x, y0, z, yaw, () => {
+    k.box(0.23, 0.085, 0.118, 0, 0, 0, PAL.white, 0.008);
+    k.box(0.15, 0.003, 0.035, 0, 0.085, 0, PAL.linen, 0);
+    k.soft(0.07, 0.05, 0.04, 0.01, 0.07, 0, PAL.white, [0.8, 0.8], [0, 0, 0.3], 8, 0.05);
+  });
+}
+
 /**
  * A dining or desk chair at x, z facing `rot`: a slim upholstered seat,
  * tapered round legs, braced low, and a back raked and curved to whoever
  * sits in it. It keeps within 0.2 of its centre either side, 0.23 behind.
  */
-function chair(k: Kit, x: number, z: number, rot: number, seat: number = PAL.linen, frame: number = PAL.oak): void {
+function chair(k: Kit, x: number, z: number, rot: number, seat: number = PAL.fabricLight, frame: number = PAL.oak): void {
   k.sub(x, 0, z, rot, () => {
     const s = 0.45;
     for (const sx of [-1, 1]) {
@@ -277,8 +299,8 @@ function chair(k: Kit, x: number, z: number, rot: number, seat: number = PAL.lin
       k.rod([sx * 0.165, s - 0.04, -0.163], [sx * 0.16, 0.83, -0.196], 0.0145, 0.011, frame);
       k.rod([sx * 0.172, 0.16, 0.165], [sx * 0.169, 0.16, -0.188], 0.0055, 0.0055, frame, 6);
     }
-    k.box(0.36, 0.03, 0.34, 0, s - 0.065, -0.004, frame, 0.006);
-    k.soft(0.4, 0.04, 0.39, 0, s - 0.04, 0, seat, [0.3, 0.18], undefined, 12, 0.12);
+    k.box(0.36, 0.03, 0.34, 0, s - 0.065, -0.004, frame, 0.008);
+    k.soft(0.4, 0.045, 0.39, 0, s - 0.042, 0, seat, [0.2, 0.16], undefined, 12, 0.12);
     k.bent(0.36, 0.075, 0.016, 0.7, 0, 0.715, -0.188, frame, [-0.12, 0, 0]);
   });
 }
@@ -290,7 +312,7 @@ function stool(k: Kit, x: number, z: number): void {
     k.rod([x + Math.sin(a) * 0.165, 0, z + Math.cos(a) * 0.165], [x + Math.sin(a) * 0.115, 0.39, z + Math.cos(a) * 0.115], 0.009, 0.014, PAL.oak, 6);
   }
   k.cyl(0.15, 0.15, 0.022, x, 0.385, z, PAL.oak, 20);
-  k.soft(0.35, 0.07, 0.35, x, 0.4, z, PAL.fabricLight, [0.4, 1], undefined, 16, 0.12);
+  k.soft(0.35, 0.06, 0.35, x, 0.402, z, PAL.linen, [0.3, 1], undefined, 16, 0.12);
 }
 
 /**
@@ -299,7 +321,7 @@ function stool(k: Kit, x: number, z: number): void {
  * the soft solid pinches its seam, then stood up.
  */
 function cushion(k: Kit, x: number, y0: number, z: number, w: number, h: number, t: number, hex: number, lean: number, yaw = 0): void {
-  k.sub(x, y0 + h / 2, z, yaw, () => k.soft(w, t, h, 0, -t / 2, 0, hex, [1.25, 0.3], [HALF - lean, 0, 0], 14, 0.1));
+  k.sub(x, y0 + h / 2, z, yaw, () => k.soft(w, t, h, 0, -t / 2, 0, hex, [1.05, 0.26], [HALF - lean, 0, 0], 14, 0.1));
 }
 
 type Shoe = 'sneaker' | 'slipper' | 'school';
@@ -358,13 +380,18 @@ function deskFan(k: Kit, x: number, y0: number, z: number, yaw: number): void {
   k.sub(x, y0, z, yaw, () => {
     k.lathe([[0, 0], [0.085, 0], [0.08, 0.018], [0.03, 0.03], [0, 0.03]], 0, 0, 0, PAL.white, 14);
     k.rod([0, 0.03, 0], [0, 0.24, 0], 0.012, 0.01, PAL.white, 8);
-    k.soft(0.075, 0.075, 0.1, 0, 0.21, -0.025, PAL.white, [1, 1], undefined, 8, 0.08);
-    k.frame(0, 0.248, 0.04, [HALF, 0, 0], () => {
-      for (let i = 0; i < 3; i++) k.frame(0, 0, 0, [0, (i / 3) * Math.PI * 2, 0], () => k.soft(0.05, 0.004, 0.105, 0, -0.002, 0.062, PAL.inkLight, [0.6, 0.9], [0, 0, 0.35], 8, 0));
-      k.cyl(0.02, 0.02, 0.03, 0, -0.015, 0, PAL.white, 12);
-      k.lathe([[0, -0.028], [0.12, -0.028], [0.145, -0.01], [0.145, 0.012], [0.12, 0.03], [0, 0.03]], 0, 0, 0, PAL.glass, 18, 'glass');
-      k.lathe([[0.139, -0.008], [0.152, -0.008], [0.152, 0.01], [0.139, 0.01], [0.139, -0.008]], 0, 0, 0, PAL.white, 18);
-    });
+    fanHead(k, 0, 0.21, 0);
+  });
+}
+
+/** A fan's motor and its head looking toward +z, 0.3 m across: three blades in a guard drawn as a faint glass dome. */
+function fanHead(k: Kit, x: number, y: number, z: number): void {
+  k.soft(0.075, 0.075, 0.1, x, y, z - 0.025, PAL.white, [1, 1], undefined, 8, 0.08);
+  k.frame(x, y + 0.038, z + 0.04, [HALF, 0, 0], () => {
+    for (let i = 0; i < 3; i++) k.frame(0, 0, 0, [0, (i / 3) * Math.PI * 2, 0], () => k.soft(0.05, 0.004, 0.105, 0, -0.002, 0.062, PAL.inkLight, [0.6, 0.9], [0, 0, 0.35], 8, 0));
+    k.cyl(0.02, 0.02, 0.03, 0, -0.015, 0, PAL.white, 12);
+    k.lathe([[0, -0.028], [0.12, -0.028], [0.145, -0.01], [0.145, 0.012], [0.12, 0.03], [0, 0.03]], 0, 0, 0, PAL.glass, 18, 'glass');
+    k.lathe([[0.139, -0.008], [0.152, -0.008], [0.152, 0.01], [0.139, 0.01], [0.139, -0.008]], 0, 0, 0, PAL.white, 18);
   });
 }
 
@@ -377,7 +404,7 @@ function schoolBag(k: Kit, x: number, z: number, yaw: number): void {
     k.frame(0, 0, 0, [-0.12, 0, 0], () => {
       k.soft(0.28, 0.38, 0.13, 0, 0, 0, PAL.ink, [0.45, 0.35], undefined, 14, 0.18);
       k.soft(0.22, 0.17, 0.05, 0, 0.05, 0.07, PAL.ink, [0.5, 0.4], undefined, 10, 0.1);
-      k.box(0.012, 0.03, 0.01, 0.06, 0.2, 0.097, PAL.orange, 0.004);
+      k.box(0.012, 0.03, 0.01, 0.06, 0.2, 0.097, PAL.inkLight, 0.004);
       k.tube([[-0.04, 0.37, -0.02], [-0.03, 0.42, -0.02], [0.03, 0.42, -0.02], [0.04, 0.37, -0.02]], 0.007, 0.007, PAL.ink, 5, 8);
       for (const sx of [-0.07, 0.07]) k.soft(0.05, 0.28, 0.022, sx, 0.06, -0.072, PAL.ink, [0.5, 0.4], undefined, 8, 0.1);
     })
@@ -429,7 +456,7 @@ function crock(k: Kit, x: number, y0: number, z: number): void {
 function canisters(k: Kit, x: number, y0: number, z: number): void {
   k.cyl(0.045, 0.045, 0.17, x - 0.06, y0, z, PAL.cream, 14);
   k.cyl(0.045, 0.045, 0.13, x + 0.04, y0, z, PAL.steel, 14);
-  k.cyl(0.035, 0.035, 0.2, x + 0.06, y0, z - 0.085, PAL.terracotta, 14);
+  k.cyl(0.035, 0.035, 0.2, x + 0.06, y0, z - 0.085, PAL.walnut, 14);
 }
 
 /** A dish rack by the sink, with plates standing in it and a cup turned over to dry. */
@@ -502,87 +529,117 @@ function shorts(k: Kit, x: number, y: number, z: number, hex: number): void {
   }
 }
 
+// ── Larger pieces ──────────────────────────────────────────────────────────
+
+/** Slim round legs standing at the corners of a w by d rectangle, set in by `inset`, from the floor to `h`. */
+function legs(k: Kit, w: number, d: number, inset: number, h: number, r: number, hex: number, splay = 0): void {
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) k.rod([sx * (w / 2 - inset), 0, sz * (d / 2 - inset)], [sx * (w / 2 - inset - splay), h, sz * (d / 2 - inset - splay)], r * 0.8, r, hex, 8);
+  }
+}
+
+/**
+ * A daybed in a study: a timber frame on short legs, a mattress, and long
+ * cushions against the wall behind it.
+ */
+function daybed(k: Kit, w: number, d: number): void {
+  legs(k, w, d, 0.06, 0.12, 0.016, PAL.walnut);
+  k.box(w, 0.18, d, 0, 0.12, 0, PAL.oak, 0.012);
+  k.box(w - 0.05, 0.15, d - 0.05, 0, 0.29, 0, PAL.linen, 0.045);
+  const n = w > 1.6 ? 3 : 2;
+  const cw = (w - 0.06) / n;
+  for (let i = 0; i < n; i++) {
+    k.frame(-w / 2 + 0.03 + cw * (i + 0.5), 0.43, -d / 2 + 0.11, [-0.2, 0, 0], () => k.box(cw - 0.02, 0.36, 0.14, 0, 0, 0, PAL.fabricLight, 0.05));
+  }
+  cushion(k, w / 2 - 0.32, 0.43, -d / 2 + 0.3, 0.4, 0.4, 0.12, PAL.sage, 0.36, -0.2);
+}
+
 // ── The pieces ─────────────────────────────────────────────────────────────
 
 const makers: Record<string, Maker> = {
   sofa(k, it) {
     const w = m(it.w, 2200);
     const d = m(it.d, 920);
-    const daybed = !!opt(it, 'daybed');
-    const body = daybed ? PAL.sage : PAL.fabric;
-    const fill = daybed ? TONE.sageLight : PAL.fabricLight;
-    const legH = 0.1;
-    const arm = 0.15;
-    for (const sx of [-1, 1]) {
-      for (const sz of [-1, 1]) k.rod([sx * (w / 2 - 0.07), 0, sz * (d / 2 - 0.07)], [sx * (w / 2 - 0.085), legH + 0.01, sz * (d / 2 - 0.085)], 0.009, 0.015, PAL.walnut);
+    if (opt(it, 'daybed')) {
+      daybed(k, w, d);
+      return;
     }
-    // The upholstered frame: a deck, a back and two arms, all softly rounded.
-    k.box(w - 0.02, 0.16, d - 0.02, 0, legH, 0, body, 0.025);
-    k.soft(w - 0.03, 0.42, 0.16, 0, legH + 0.12, -d / 2 + 0.09, body, [0.25, 0.1], undefined, 12, 0.1);
-    for (const sx of [-1, 1]) k.soft(arm, 0.4, d - 0.02, sx * (w / 2 - arm / 2 - 0.01), legH + 0.08, 0, body, [0.3, 0.14], undefined, 12, 0.12);
-    // Seat and back cushions, the backs raked against the frame and sunk into the seats.
-    const inner = w - 2 * arm - 0.04;
+    // A three-seater in warm grey weave on slim black legs: arms, back and base upholstered with eased
+    // edges, firm seat and back cushions, two cushions thrown in its corners.
+    const body = PAL.fabric;
+    const legH = 0.12;
+    const arm = 0.16;
+    const back = 0.2;
+    legs(k, w, d, 0.08, legH + 0.005, 0.012, PAL.dark);
+    for (const sx of [-1, 1]) k.box(arm, 0.6 - legH, d, sx * (w / 2 - arm / 2), legH, 0, body, 0.04);
+    const inner = w - 2 * arm;
+    k.box(inner + 0.004, 0.8 - legH, back, 0, legH, -d / 2 + back / 2, body, 0.035);
+    k.box(inner + 0.004, 0.2, d - back, 0, legH, back / 2, body, 0.02);
     const n = inner > 1.45 ? 3 : 2;
     const cw = inner / n;
+    const seat = legH + 0.2 + 0.14;
     for (let i = 0; i < n; i++) {
       const cx = -inner / 2 + cw * (i + 0.5);
-      k.soft(cw - 0.012, 0.15, d - 0.19, cx, legH + 0.15, 0.085, fill, [0.3, 0.14], undefined, 16, 0.14);
-      k.soft(cw - 0.025, 0.42, 0.15, cx, 0.36, -d / 2 + 0.25, fill, [0.45, 0.2], [-0.22, 0, 0], 12, 0.12);
+      k.box(cw - 0.012, 0.14, d - back - 0.03, cx, legH + 0.2, back / 2 + 0.005, body, 0.045);
+      k.frame(cx, seat - 0.012, -d / 2 + back + 0.075, [-0.16, 0, 0], () => k.box(cw - 0.02, 0.42, 0.15, 0, 0, 0, body, 0.05));
     }
-    // Two cushions thrown in the corners: the orange accent, and one quieter.
-    cushion(k, -inner / 2 + 0.27, 0.38, -d / 2 + 0.36, 0.42, 0.42, 0.13, PAL.orange, 0.3, 0.32);
-    cushion(k, inner / 2 - 0.25, 0.38, -d / 2 + 0.36, 0.38, 0.38, 0.12, daybed ? PAL.cream : PAL.ink, 0.32, -0.26);
+    cushion(k, -inner / 2 + 0.26, seat - 0.02, -d / 2 + back + 0.21, 0.44, 0.44, 0.12, PAL.linen, 0.32, 0.3);
+    cushion(k, inner / 2 - 0.25, seat - 0.02, -d / 2 + back + 0.21, 0.42, 0.42, 0.12, PAL.ink, 0.34, -0.25);
   },
 
   bed(k, it) {
     const w = m(it.w, 1520);
-    const l = m(it.d, 2000);
+    const dd = m(it.d, 2000);
+    // A child's bed has a timber frame; the main bed an upholstered base and headboard.
     const alt = !!opt(it, 'tone');
-    const legH = 0.1;
-    // The headboard stands at the back of the footprint; the frame runs up to it.
-    const back = -l / 2 - 0.09;
-    const boardT = alt ? 0.04 : 0.025;
-    const frame0 = back + boardT;
-    const frame1 = l / 2 + 0.025;
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-      const z = sz < 0 ? frame0 + 0.1 : frame1 - 0.1;
-      k.rod([sx * (w / 2 - 0.07), 0, z], [sx * (w / 2 - 0.07), legH + 0.01, z], 0.02, 0.024, PAL.walnut, 8);
+    // Mattresses here are 1.9 m long, queen or single; the frame takes the rest of the footprint.
+    const len = Math.min(1.9, dd - 0.06);
+    const back = -dd / 2 - 0.085;
+    const hbT = alt ? 0.03 : 0.08;
+    const f0 = back + hbT;
+    const f1 = f0 + len + 0.03;
+    const mid = (f0 + f1) / 2;
+    let mat: number;
+    if (alt) {
+      for (const sx of [-1, 1]) for (const z of [f0 + 0.08, f1 - 0.08]) k.rod([sx * (w / 2 - 0.05), 0, z], [sx * (w / 2 - 0.05), 0.13, z], 0.018, 0.022, PAL.oak, 8);
+      k.box(w + 0.05, 0.17, f1 - f0, 0, 0.12, mid, PAL.oak, 0.012);
+      mat = 0.27;
+    } else {
+      k.box(w - 0.12, 0.06, f1 - f0 - 0.12, 0, 0, mid, PAL.dark, 0);
+      k.box(w + 0.05, 0.27, f1 - f0, 0, 0.05, mid, PAL.fabric, 0.025);
+      mat = 0.32;
     }
-    k.box(w + 0.07, 0.19, frame1 - frame0, 0, legH, (frame0 + frame1) / 2, PAL.oak, 0.018);
-    k.box(w - 0.01, 0.2, l - 0.03, 0, 0.29, 0.01, PAL.white, 0.03);
+    const top = mat + 0.22;
+    k.box(w, 0.22, len, 0, mat, f0 + 0.015 + len / 2, PAL.white, 0.045);
     // A duvet over the lower two thirds, hanging over the sides and the foot, with the top sheet turned down over it.
-    const dl = l * 0.7;
-    const dz = l / 2 - dl / 2 + 0.012;
-    k.soft(w + 0.055, 0.135, dl, 0, 0.42, dz, alt ? PAL.inkLight : PAL.linen, [0.28, 0.08], undefined, 16, 0.1);
-    k.soft(w + 0.06, 0.05, 0.22, 0, 0.5, dz - dl / 2 + 0.09, PAL.white, [0.5, 0.1], undefined, 16, 0.1);
-    // Pillows propped toward the headboard; a double bed has two, and a small cushion in front.
+    const dl = len * 0.7;
+    const dz = f0 + 0.015 + len - dl / 2 + 0.012;
+    k.soft(w + 0.055, 0.12, dl, 0, top - 0.075, dz, alt ? PAL.sage : TONE.duvet, [0.25, 0.08], undefined, 16, 0.1);
+    k.soft(w + 0.06, 0.045, 0.2, 0, top + 0.02, dz - dl / 2 + 0.085, PAL.white, [0.45, 0.1], undefined, 16, 0.1);
+    // Pillows propped toward the headboard: two on a double bed, one on a single.
     const two = w > 1.3;
     const pw = two ? Math.min(0.64, w / 2 - 0.06) : Math.min(0.64, w - 0.24);
-    for (const px of two ? [-w / 4, w / 4] : [0]) cushion(k, px, 0.4, -l / 2 + 0.24, pw, 0.42, 0.16, PAL.white, 1.2);
-    if (two) cushion(k, 0, 0.47, -l / 2 + 0.47, 0.44, 0.3, 0.12, PAL.orange, 0.5);
+    for (const px of two ? [-w / 4, w / 4] : [0]) k.sub(px, top - 0.015, f0 + 0.26, 0, () => k.soft(pw, 0.11, 0.42, 0, 0, 0, PAL.white, [0.55, 0.22], [0.32, 0, 0], 14, 0.08));
     // A throw folded across the foot, its ends hanging over both sides.
-    const tz = l / 2 - 0.3;
-    const throwHex = alt ? PAL.cream : PAL.sage;
-    k.box(w + 0.07, 0.02, 0.42, 0, 0.553, tz, throwHex, 0.008);
-    for (const sx of [-1, 1]) k.box(0.012, 0.15, 0.42, sx * (w / 2 + 0.039), 0.415, tz, throwHex, 0.005);
-    // Headboard: a timber panel for a child's bed, an upholstered channelled one for the main bed.
-    const hw = w + 0.11;
-    if (alt) {
-      k.box(hw, 0.86, boardT, 0, 0.12, back + boardT / 2, PAL.oakLight, 0.018);
-    } else {
-      k.box(hw, 1.0, boardT, 0, 0.06, back + boardT / 2, PAL.oak, 0.01);
-      const n = Math.max(4, Math.round(hw / 0.2));
-      const cw = hw / n;
-      for (let i = 0; i < n; i++) k.soft(cw - 0.006, 0.74, 0.06, -hw / 2 + cw * (i + 0.5), 0.3, back + boardT + 0.03, PAL.fabricLight, [0.14, 0.55], undefined, 10, 0.08);
+    const tz = f0 + 0.015 + len - 0.3;
+    const throwHex = alt ? PAL.inkLight : PAL.fabric;
+    k.box(w + 0.07, 0.016, 0.4, 0, top + 0.045, tz, throwHex, 0.006);
+    for (const sx of [-1, 1]) k.box(0.012, 0.16, 0.4, sx * (w / 2 + 0.035), top - 0.11, tz, throwHex, 0.004);
+    const hw = w + 0.1;
+    if (alt) k.box(hw, 0.85, hbT, 0, 0.12, back + hbT / 2, PAL.oak, 0.012);
+    else {
+      // An upholstered headboard, a panel set in a slim frame of the same cloth.
+      k.box(hw, 1.06, hbT, 0, 0.05, back + hbT / 2, PAL.fabric, 0.03);
+      k.box(hw - 0.08, 1.04 - (top - 0.04), 0.03, 0, top - 0.04, back + hbT + 0.01, PAL.fabricLight, 0.012);
     }
   },
 
   sideTable(k, it) {
     const w = m(it.w, 450);
     const d = m(it.d, 420);
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.rod([sx * (w / 2 - 0.035), 0, sz * (d / 2 - 0.035)], [sx * (w / 2 - 0.042), 0.13, sz * (d / 2 - 0.042)], 0.009, 0.013, PAL.walnut, 6);
+    legs(k, w, d, 0.035, 0.13, 0.012, PAL.walnut, 0.006);
     k.box(w, 0.34, d - 0.01, 0, 0.12, -0.005, PAL.oak, 0.012);
-    k.box(w - 0.05, 0.12, 0.008, 0, 0.3, d / 2 - 0.014, PAL.oakLight, 0.003);
+    k.box(w - 0.05, 0.12, 0.008, 0, 0.3, d / 2 - 0.014, PAL.oak, 0.003);
     k.box(0.05, 0.01, 0.008, 0, 0.395, d / 2 - 0.006, PAL.walnut, 0);
     // A lamp and a book.
     k.lathe(JAR, -0.04, 0.46, -0.03, PAL.cream, 14);
@@ -591,40 +648,37 @@ const makers: Record<string, Maker> = {
     stack(k, w / 2 - 0.12, 0.46, d / 2 - 0.13, 1, 5, 0.3);
   },
 
-  wardrobe(k, it) {
+  wardrobe(k, it, set) {
     const w = m(it.w, 1500);
     const d = m(it.d, 600);
-    const h = 2.32;
-    k.box(w, 0.07, d - 0.06, 0, 0, -0.03, PAL.dark, 0.004);
-    k.box(w, h - 0.07, d - 0.03, 0, 0.07, -0.015, PAL.white, 0.006);
+    // Built in to the ceiling, as nearly every bedroom here has: a recessed plinth, then doors in
+    // off-white laminate with a hairline between them, and slim black pulls where each pair meets.
+    const h = set.height - 0.004;
+    const plinth = 0.08;
+    k.box(w - 0.04, plinth, d - 0.09, 0, 0, -0.045, PAL.dark, 0);
+    k.box(w, h - plinth, d - 0.03, 0, plinth, -0.015, TONE.gap, 0);
     const n = Math.max(2, Math.round(w / 0.5));
     const dw = w / n;
-    for (let i = 0; i < n; i++) {
-      const x = -w / 2 + dw * (i + 0.5);
-      k.box(dw - 0.006, h - 0.085, 0.02, x, 0.077, d / 2 - 0.02, i % 2 ? PAL.oakLight : PAL.white, 0.005);
-      k.box(0.012, 0.3, 0.008, x + (i % 2 ? -1 : 1) * (dw / 2 - 0.04), 1.0, d / 2 - 0.005, PAL.walnut, 0.004);
-    }
+    for (let i = 0; i < n; i++) k.box(dw - 0.005, h - plinth - 0.006, 0.019, -w / 2 + dw * (i + 0.5), plinth + 0.003, d / 2 - 0.0215, PAL.white, 0.008);
+    const pull = (x: number) => k.box(0.012, 0.42, 0.012, x, 0.86, d / 2 - 0.006, PAL.dark, 0);
+    for (let i = 0; i + 1 < n; i += 2) for (const s of [-1, 1]) pull(-w / 2 + dw * (i + 1) + s * 0.035);
+    if (n % 2) pull(w / 2 - 0.045);
   },
 
   desk(k, it) {
     const w = m(it.w, 1200);
     const d = m(it.d, 600);
     const vanity = !!opt(it, 'vanity');
-    k.box(w, 0.03, d, 0, 0.72, 0, PAL.oak, 0.01);
-    for (const sx of [-1, 1]) {
-      for (const sz of [-1, 1]) {
-        const a: Vec3 = [sx * (w / 2 - 0.045), 0, sz * (d / 2 - 0.045)];
-        k.rod(a, [sx * (w / 2 - 0.05), 0.72, sz * (d / 2 - 0.05)], vanity ? 0.012 : 0.011, vanity ? 0.017 : 0.013, vanity ? PAL.oak : PAL.dark, 8);
-      }
-    }
     const top = 0.75;
+    k.box(w, 0.026, d, 0, top - 0.026, 0, PAL.oak, 0.01);
+    legs(k, w, d, 0.045, top - 0.026, vanity ? 0.017 : 0.013, vanity ? PAL.oak : PAL.dark, vanity ? 0.005 : 0);
     if (vanity) {
-      // A dressing table: a round mirror on the wall, a tray, two bottles, a stool.
+      // A dressing table: a round mirror in a thin black frame on the wall, a tray, two bottles, a stool.
       k.hang(0, 1.15, -d / 2, () => {
-        k.cyl(0.215, 0.215, 0.012, 0, 1.15 - 0.006, -d / 2 + 0.006, PAL.oak, 32, [HALF, 0, 0]);
+        k.cyl(0.21, 0.21, 0.012, 0, 1.15 - 0.006, -d / 2 + 0.006, PAL.dark, 32, [HALF, 0, 0]);
         k.cyl(0.2, 0.2, 0.008, 0, 1.15 - 0.004, -d / 2 + 0.016, PAL.mirror, 32, [HALF, 0, 0]);
       });
-      k.box(0.22, 0.014, 0.12, w / 2 - 0.2, top, -0.02, PAL.oakLight, 0.004);
+      k.box(0.22, 0.014, 0.12, w / 2 - 0.2, top, -0.02, PAL.white, 0.004);
       k.lathe([[0, 0], [0.026, 0], [0.03, 0.06], [0.012, 0.075], [0.012, 0.09], [0, 0.09]], w / 2 - 0.26, top + 0.014, -0.03, PAL.terracotta, 12);
       k.lathe([[0, 0], [0.022, 0], [0.022, 0.05], [0.008, 0.06], [0.008, 0.07], [0, 0.07]], w / 2 - 0.16, top + 0.014, -0.01, PAL.cream, 12);
       stool(k, 0, d / 2 + 0.16);
@@ -640,97 +694,81 @@ const makers: Record<string, Maker> = {
       schoolBag(k, -w / 2 + 0.215, d / 2 - 0.12, 0);
     }
     books(k, -w / 2 + 0.06, top, -d / 2 + 0.1, 0.2, work ? 3 : 4);
-    readingLamp(k, w / 2 - (work ? 0.34 : 0.14), top, -d / 2 + 0.12, -0.3, work ? PAL.orange : PAL.cream);
-    mug(k, w / 2 - 0.2, top, 0.1, work ? PAL.white : PAL.sage);
-    chair(k, 0.02, d / 2 + 0.13, Math.PI, PAL.fabric);
+    readingLamp(k, w / 2 - (work ? 0.34 : 0.14), top, -d / 2 + 0.12, -0.3, work ? PAL.dark : PAL.cream);
+    mug(k, w / 2 - 0.2, top, 0.1, PAL.white);
+    chair(k, 0.02, d / 2 + 0.13, Math.PI, PAL.fabric, PAL.dark);
   },
 
   diningSet(k, it) {
     const w = m(it.w, 1600);
     const d = m(it.d, 850);
     const top = 0.745;
-    k.box(w, 0.032, d, 0, top - 0.032, 0, PAL.oak, 0.01);
-    k.box(w - 0.22, 0.075, d - 0.2, 0, top - 0.105, 0, PAL.oak, 0.006);
+    k.box(w, 0.032, d, 0, top - 0.032, 0, PAL.oak, 0.012);
+    k.box(w - 0.22, 0.075, d - 0.2, 0, top - 0.105, 0, PAL.oak, 0.008);
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) k.rod([sx * (w / 2 - 0.07), 0, sz * (d / 2 - 0.065)], [sx * (w / 2 - 0.1), top - 0.03, sz * (d / 2 - 0.09)], 0.015, 0.024, PAL.oak, 10);
     }
     // Three a side when the table is long enough, two otherwise; set clear of the legs.
     const q = Math.min(0.465, w / 2 - 0.335);
     const xs = w >= 1.5 ? [-q, 0, q] : [-Math.min(0.34, w / 4), Math.min(0.34, w / 4)];
-    for (const cx of xs) {
-      for (const s of [-1, 1]) {
-        chair(k, cx, s * (d / 2 + 0.09), s > 0 ? Math.PI : 0);
-        k.lathe(PLATE, cx, top, s * (d / 2 - 0.19), PAL.white, 12);
-        k.box(0.1, 0.008, 0.15, cx + 0.185, top, s * (d / 2 - 0.19), PAL.linen, 0);
-      }
-    }
-    // A bowl of oranges in the middle.
-    k.lathe(BOWL, 0, top, 0, PAL.cream, 20);
-    const fruit: [number, number, number][] = [
-      [0.045, 0.045, 0.03],
-      [-0.05, 0.045, 0.02],
-      [0, 0.045, -0.05],
-      [0.005, 0.1, 0]
-    ];
-    for (const [x, y, z] of fruit) k.soft(0.084, 0.08, 0.084, x, top + y - 0.04, z, PAL.orange, [1, 1], undefined, 10, 0.12);
+    for (const cx of xs) for (const s of [-1, 1]) chair(k, cx, s * (d / 2 + 0.09), s > 0 ? Math.PI : 0);
+    // A ceramic bowl, and the tissues.
+    k.lathe(BOWL, -0.12, top, -0.02, PAL.cream, 20);
+    tissues(k, 0.26, top, 0.06, 0.25);
   },
 
-  pendant(k) {
-    k.rod([0, 2.58, 0], [0, 1.87, 0], 0.003, 0.003, PAL.dark, 4);
-    k.cyl(0.05, 0.05, 0.02, 0, 2.58, 0, PAL.dark, 14);
-    k.lathe(DOME, 0, 1.66, 0, PAL.cream, 24, 'lamp');
+  pendant(k, _it, set) {
+    // Over the dining table, from the ceiling: a dark metal dome, and the diffuser inside it that lights up.
+    const H = set.height;
+    k.cyl(0.05, 0.05, 0.018, 0, H - 0.018, 0, PAL.dark, 14);
+    k.rod([0, H - 0.018, 0], [0, 1.87, 0], 0.003, 0.003, PAL.dark, 4);
+    k.lathe(DOME, 0, 1.66, 0, PAL.dark, 24);
+    k.lathe([[0, 0.03], [0.222, 0.006]], 0, 1.66, 0, PAL.cream, 24, 'lamp');
   },
 
   tvConsole(k, it) {
     const w = m(it.w, 1800);
     const d = m(it.d, 450);
-    const legH = 0.12;
-    const topY = legH + 0.36;
-    for (const sx of [-1, 1]) {
-      for (const sz of [-1, 1]) k.rod([sx * (w / 2 - 0.07), 0, sz * (d / 2 - 0.06)], [sx * (w / 2 - 0.085), legH + 0.01, sz * (d / 2 - 0.075)], 0.01, 0.015, PAL.walnut, 8);
-    }
-    k.box(w, 0.36, d - 0.02, 0, legH, -0.01, PAL.oak, 0.012);
-    const n = 3;
+    const legH = 0.11;
+    const h = 0.38;
+    const topY = legH + h;
+    legs(k, w, d, 0.07, legH + 0.005, 0.012, PAL.dark);
+    // A white cabinet with pale oak doors, and nothing to pull: they push to open.
+    k.box(w, h, d - 0.02, 0, legH, -0.01, PAL.white, 0.012);
+    const n = w > 2.05 ? 4 : 3;
     const dw = w / n;
-    for (let i = 0; i < n; i++) {
-      const x = -w / 2 + dw * (i + 0.5);
-      k.box(dw - 0.006, 0.33, 0.012, x, legH + 0.015, d / 2 - 0.016, PAL.oakLight, 0.004);
-      k.box(dw * 0.35, 0.012, 0.006, x, topY - 0.045, d / 2 - 0.007, PAL.walnut, 0);
-    }
+    for (let i = 0; i < n; i++) k.box(dw - 0.008, h - 0.05, 0.016, -w / 2 + dw * (i + 0.5), legH + 0.025, d / 2 - 0.018, PAL.oak, 0.004);
     // On top: a soundbar, a few books, a snake plant.
     k.soft(Math.min(0.86, w * 0.48), 0.06, 0.09, 0, topY, -0.03, PAL.dark, [0.3, 0.25], undefined, 12, 0.1);
     stack(k, -w / 2 + 0.2, topY, 0.03, 3, 1, -0.1);
     snake(k, w / 2 - 0.17, topY, 0.02);
-    // The television hangs on the wall above, and goes with that wall when it is cut away.
-    k.hang(0, 1.26, -d / 2, () => {
-      k.box(1.32, 0.76, 0.03, 0, 0.88, -d / 2 + 0.02, PAL.dark, 0.008);
-      k.box(1.3, 0.74, 0.004, 0, 0.89, -d / 2 + 0.036, TONE.screen, 0);
+    // A 55-inch television hangs on the wall above, and goes with that wall when it is cut away.
+    k.hang(0, 1.25, -d / 2, () => {
+      k.box(1.24, 0.72, 0.026, 0, 0.89, -d / 2 + 0.02, PAL.dark, 0.006);
+      k.box(1.21, 0.69, 0.004, 0, 0.905, -d / 2 + 0.0345, TONE.screen, 0);
     });
   },
 
   coffeeTable(k, it) {
-    const r = m(it.w, 800) / 2;
-    k.lathe(PEDESTAL, 0, 0, 0, PAL.dark, 18);
-    k.lathe([[0, 0], [r - 0.015, 0], [r, 0.01], [r, 0.02], [r - 0.012, 0.032], [0, 0.032]], 0, 0.36, 0, PAL.oak, 30);
-    const top = 0.392;
-    stack(k, -0.12, top, 0.08, 2, 6, 0.5);
-    // A small vase with a cutting in it, and a cup.
-    k.lathe([[0, 0], [0.03, 0], [0.042, 0.05], [0.03, 0.11], [0.015, 0.14], [0.018, 0.15], [0, 0.15]], 0.13, top, -0.1, PAL.cream, 12);
-    for (let i = 0; i < 3; i++) {
-      const yaw = i * GOLDEN + 1;
-      const spec: LeafSpec = { len: 0.09, width: 0.04, outline: LEAF.lance, yaw, pitch: 0.9 - i * 0.2, curl: 0.7, cup: 0.2 };
-      k.leaf(0.13, top + 0.15 + i * 0.03, -0.1, spec, i % 2 ? PAL.leaf : PAL.leafLight, TONE.leafPale);
+    const r = Math.min(m(it.w, 800), m(it.d, 800)) / 2 - 0.02;
+    const top = 0.4;
+    // A round walnut top with an eased edge, on four slim black legs leaning in a little.
+    for (let i = 0; i < 4; i++) {
+      const a = Math.PI / 4 + i * HALF;
+      k.rod([Math.cos(a) * r * 0.66, 0, Math.sin(a) * r * 0.66], [Math.cos(a) * r * 0.54, top - 0.03, Math.sin(a) * r * 0.54], 0.009, 0.012, PAL.dark, 8);
     }
-    k.rod([0.13, top + 0.12, -0.1], [0.132, top + 0.22, -0.098], 0.0025, 0.002, TONE.leafDeep, 4);
-    k.lathe([[0, 0], [0.032, 0], [0.036, 0.065], [0.031, 0.065], [0.029, 0.01], [0, 0.01]], 0.16, top, 0.12, PAL.white, 12);
+    k.lathe([[0, 0], [r - 0.012, 0], [r, 0.01], [r, 0.02], [r - 0.012, 0.03], [0, 0.03]], 0, top - 0.03, 0, PAL.walnut, 36);
+    stack(k, -0.1, top, 0.09, 2, 6, 0.5);
+    k.lathe(CUP, 0.16, top, -0.1, PAL.white, 12);
+    tissues(k, 0.11, top, 0.15, -0.35);
   },
 
   rug(k, it) {
     const w = m(it.w, 1700);
     const d = m(it.d, 2300);
     const alt = !!opt(it, 'tone');
-    k.box(w, 0.008, d, 0, 0.002, 0, alt ? PAL.terracotta : PAL.inkLight, 0.003);
-    k.box(w - 0.22, 0.01, d - 0.22, 0, 0.002, 0, alt ? TONE.rugFieldWarm : TONE.rugField, 0.003);
+    k.box(w, 0.008, d, 0, 0.002, 0, alt ? TONE.rugBorderWarm : TONE.rugBorder, 0.003);
+    k.box(w - 0.12, 0.01, d - 0.12, 0, 0.002, 0, alt ? TONE.rugFieldWarm : TONE.rugField, 0.003);
   },
 
   plant(k, it) {
@@ -740,19 +778,17 @@ const makers: Record<string, Maker> = {
   },
 
   floorLamp(k) {
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * Math.PI * 2 + 0.5;
-      k.rod([Math.sin(a) * 0.15, 0, Math.cos(a) * 0.15], [Math.sin(a) * 0.014, 0.62, Math.cos(a) * 0.014], 0.008, 0.012, PAL.walnut, 6);
-    }
-    k.rod([0, 0.6, 0], [0, 1.46, 0], 0.011, 0.009, PAL.walnut, 8);
-    k.lathe(DRUM, 0, 1.38, 0, PAL.cream, 24, 'lamp');
+    k.cyl(0.13, 0.14, 0.02, 0, 0, 0, PAL.dark, 24);
+    k.rod([0, 0.02, 0], [0, 1.4, 0], 0.009, 0.009, PAL.dark, 8);
+    k.lathe(DRUM, 0, 1.3, 0, PAL.cream, 24, 'lamp');
   },
 
   aircon(k) {
-    k.box(0.88, 0.29, 0.19, 0, 2.2, 0.095, PAL.white, 0.035);
-    k.box(0.78, 0.016, 0.01, 0, 2.228, 0.19, PAL.steelDark, 0);
-    k.box(0.8, 0.012, 0.045, 0, 2.205, 0.168, PAL.white, 0.004, [0.45, 0, 0]);
-    k.box(0.02, 0.008, 0.006, 0.34, 2.3, 0.193, PAL.sageDark, 0);
+    // A wall-mounted split unit: a rounded white casing, the dark slot of its outlet with the louvre half open, a status light.
+    k.box(0.88, 0.29, 0.2, 0, 2.2, 0.1, PAL.white, 0.045);
+    k.box(0.8, 0.018, 0.06, 0, 2.206, 0.16, PAL.steelDark, 0);
+    k.box(0.8, 0.012, 0.05, 0, 2.198, 0.182, PAL.white, 0.004, [0.5, 0, 0]);
+    k.box(0.022, 0.008, 0.004, 0.36, 2.29, 0.2, PAL.sageDark, 0);
   },
 
   shoeCabinet(k, it) {
@@ -764,12 +800,12 @@ const makers: Record<string, Maker> = {
     k.box(w, 0.84, d - 0.03, 0, lift, -0.015, PAL.white, 0.01);
     for (let i = 0; i < 2; i++) {
       const x = -w / 4 + (w / 2) * i;
-      k.box(w / 2 - 0.006, 0.8, 0.014, x, lift + 0.02, d / 2 - 0.023, PAL.oakLight, 0.005);
-      k.box(0.012, 0.16, 0.008, x + (i ? -1 : 1) * (w / 4 - 0.04), lift + 0.6, d / 2 - 0.012, PAL.walnut, 0.004);
+      k.box(w / 2 - 0.006, 0.8, 0.014, x, lift + 0.02, d / 2 - 0.023, PAL.oak, 0.005);
+      k.box(0.012, 0.16, 0.008, x + (i ? -1 : 1) * (w / 4 - 0.04), lift + 0.6, d / 2 - 0.012, PAL.dark, 0.004);
     }
     k.box(w, 0.025, d, 0, 1.0, 0, PAL.oak, 0.008);
     // A dish for keys, and a pothos trailing over the front.
-    k.lathe(PLATE, -w / 2 + 0.17, 1.025, 0, PAL.terracotta, 12);
+    k.lathe(BOWL, -w / 2 + 0.17, 1.025, 0, PAL.cream, 12);
     pothos(k, w / 2 - 0.16, 1.025, -0.04, d / 2 - 0.016, 0.16, 5);
     pair(k, w / 2 - 0.22, 0, d / 2 - 0.13, PAL.ink, 'slipper', 1, Math.PI);
   },
@@ -779,7 +815,7 @@ const makers: Record<string, Maker> = {
     const d = m(it.d, 300);
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.rod([sx * (w / 2 - 0.012), 0, sz * (d / 2 - 0.012)], [sx * (w / 2 - 0.012), 0.62, sz * (d / 2 - 0.012)], 0.009, 0.009, PAL.steelDark, 6);
     const tiers = [0.1, 0.34, 0.58];
-    for (const y of tiers) k.box(w, 0.016, d, 0, y, 0, PAL.oakLight, 0.004);
+    for (const y of tiers) k.box(w, 0.016, d, 0, y, 0, PAL.oak, 0.004);
     // What a family leaves at the door: flip-flops, white school shoes, everyday sneakers.
     const q = Math.min(0.175, w / 4);
     pair(k, -q, tiers[0] + 0.016, 0, PAL.dark, 'slipper');
@@ -797,6 +833,7 @@ const makers: Record<string, Maker> = {
     const hx = hob === null ? null : -w / 2 + w * hob;
     const sx = sink === null ? null : w * sink;
     const top = 0.9;
+    // Walnut-laminate doors under a black quartz worktop, white wall cabinets: the kitchen most renovated flats have.
     // The sink's opening, and the bay under it, which stops short so the bowl has room.
     const bw = 0.46;
     const bd = 0.36;
@@ -811,18 +848,18 @@ const makers: Record<string, Maker> = {
       carcass(sx - bw / 2 - 0.03, sx + bw / 2 + 0.03, 0.6);
       carcass(sx + bw / 2 + 0.03, w / 2, 0.76);
     }
-    // Fronts: a drawer over a door in each bay, with a slim pull.
+    // Fronts: a drawer over a door in each bay, with a slim steel pull.
     const n = Math.max(1, Math.round(w / 0.5));
     const dw = w / n;
     for (let i = 0; i < n; i++) {
       const x = -w / 2 + dw * (i + 0.5);
-      k.box(dw - 0.004, 0.17, 0.018, x, 0.685, d / 2 - 0.031, PAL.oakLight, 0.004);
-      k.box(dw - 0.004, 0.578, 0.018, x, 0.103, d / 2 - 0.031, PAL.oakLight, 0.004);
-      k.box(Math.min(0.24, dw * 0.5), 0.012, 0.014, x, 0.8, d / 2 - 0.015, PAL.walnut, 0.004);
+      k.box(dw - 0.004, 0.17, 0.018, x, 0.685, d / 2 - 0.031, PAL.walnut, 0.004);
+      k.box(dw - 0.004, 0.578, 0.018, x, 0.103, d / 2 - 0.031, PAL.walnut, 0.004);
+      k.box(Math.min(0.24, dw * 0.5), 0.01, 0.014, x, 0.8, d / 2 - 0.015, PAL.steel, 0.004);
     }
     // The worktop, cut round the sink if there is one.
     const slab = (x0: number, x1: number, z0: number, z1: number, r: number) => {
-      if (x1 - x0 > 0.005 && z1 - z0 > 0.005) k.box(x1 - x0, 0.04, z1 - z0, (x0 + x1) / 2, top - 0.04, (z0 + z1) / 2, PAL.quartz, r);
+      if (x1 - x0 > 0.005 && z1 - z0 > 0.005) k.box(x1 - x0, 0.03, z1 - z0, (x0 + x1) / 2, top - 0.03, (z0 + z1) / 2, TONE.worktop, r);
     };
     const busy: [number, number][] = [];
     if (sx === null) slab(-w / 2, w / 2, -d / 2, d / 2, 0.008);
@@ -845,52 +882,55 @@ const makers: Record<string, Maker> = {
       k.box(0.016, 0.012, 0.07, sx + 0.035, top + 0.05, tz, PAL.steel, 0.005, [0, 0, 0.3]);
       busy.push([sx - bw / 2 - 0.03, sx + bw / 2 + 0.03]);
     }
-    if (hx !== null) {
-      // A gas hob, as most HDB kitchens have: black glass, two burners on their pan supports, knobs at the front.
-      k.box(0.72, 0.008, 0.42, hx, top, 0, TONE.hob, 0.003);
-      for (const s of [-1, 1]) {
-        const cx = hx + s * 0.18;
-        k.cyl(0.07, 0.075, 0.012, cx, top + 0.008, 0.01, PAL.steelDark, 20);
-        k.cyl(0.042, 0.045, 0.014, cx, top + 0.02, 0.01, PAL.dark, 16);
-        for (let j = 0; j < 4; j++) {
-          const a = j * HALF + Math.PI / 4;
-          k.box(0.075, 0.016, 0.012, cx + Math.cos(a) * 0.085, top + 0.008, 0.01 + Math.sin(a) * 0.085, PAL.dark, 0, [0, -a, 0]);
+    // What is cooked on and set out on the worktop goes with the furniture, even where the counter is the flat's own.
+    k.as('loose', () => {
+      if (hx !== null) {
+        // A gas hob, as most HDB kitchens have: black glass, two burners on their pan supports, knobs at the front.
+        k.box(0.72, 0.008, 0.42, hx, top, 0, TONE.hob, 0.003);
+        for (const s of [-1, 1]) {
+          const cx = hx + s * 0.18;
+          k.cyl(0.07, 0.075, 0.012, cx, top + 0.008, 0.01, PAL.steelDark, 20);
+          k.cyl(0.042, 0.045, 0.014, cx, top + 0.02, 0.01, PAL.dark, 16);
+          for (let j = 0; j < 4; j++) {
+            const a = j * HALF + Math.PI / 4;
+            k.box(0.075, 0.016, 0.012, cx + Math.cos(a) * 0.085, top + 0.008, 0.01 + Math.sin(a) * 0.085, PAL.dark, 0, [0, -a, 0]);
+          }
+          k.cyl(0.018, 0.02, 0.014, cx, top + 0.008, 0.17, PAL.dark, 12);
         }
-        k.cyl(0.018, 0.02, 0.014, cx, top + 0.008, 0.17, PAL.dark, 12);
+        wok(k, hx - 0.18, top + 0.024, 0.01);
+        busy.push([hx - 0.4, hx + 0.4]);
       }
-      wok(k, hx - 0.18, top + 0.024, 0.01);
-      busy.push([hx - 0.4, hx + 0.4]);
-    }
-    if (opt(it, 'upper')) {
-      // Wall cabinets, with the cooker hood under them over the hob. Both go with their wall.
-      const y0 = 1.6;
-      const ud = 0.34;
-      k.hang(0, y0 + 0.36, -d / 2 + ud / 2, () => {
-        k.box(w, 0.72, ud - 0.02, 0, y0, -d / 2 + (ud - 0.02) / 2, PAL.white, 0.006);
-        for (let i = 0; i < n; i++) k.box(dw - 0.006, 0.7, 0.018, -w / 2 + dw * (i + 0.5), y0 + 0.01, -d / 2 + ud - 0.011, PAL.white, 0.005);
-        if (hx !== null) {
-          k.box(0.72, 0.1, 0.44, hx, y0 - 0.1, -d / 2 + 0.22, PAL.steel, 0.01);
-          k.box(0.66, 0.004, 0.36, hx, y0 - 0.104, -d / 2 + 0.22, PAL.steelDark, 0);
-        }
-      });
-    }
-    // What stands on the worktop, set out in the stretches the hob and sink leave free.
-    const back = -d / 2 + 0.16;
-    const things: Thing[] = [];
-    if (set.appliances === it) {
-      things.push({ w: 0.28, draw: (x) => riceCooker(k, x, top, back) });
-      things.push({ w: 0.2, draw: (x) => kettle(k, x, top, back) });
-    }
-    if (sx !== null) {
-      things.push({ w: 0.3, draw: (x) => dishRack(k, x, top, 0.0) });
-      things.push({ w: 0.14, draw: (x) => soap(k, x, top, back) });
-    } else if (hx !== null) {
-      things.push({ w: 0.4, draw: (x) => board(k, x, top, 0.04) });
-      things.push({ w: 0.22, draw: (x) => crock(k, x, top, back) });
-    } else {
-      things.push({ w: 0.2, draw: (x) => canisters(k, x, top, back) });
-    }
-    setOut(-w / 2 + 0.03, w / 2 - 0.03, busy, things);
+      if (opt(it, 'upper')) {
+        // Wall cabinets, with the cooker hood under them over the hob. Both go with their wall.
+        const y0 = 1.6;
+        const ud = 0.34;
+        k.hang(0, y0 + 0.36, -d / 2 + ud / 2, () => {
+          k.box(w, 0.72, ud - 0.02, 0, y0, -d / 2 + (ud - 0.02) / 2, PAL.white, 0.006);
+          for (let i = 0; i < n; i++) k.box(dw - 0.006, 0.7, 0.018, -w / 2 + dw * (i + 0.5), y0 + 0.01, -d / 2 + ud - 0.011, PAL.white, 0.006);
+          if (hx !== null) {
+            k.box(0.72, 0.1, 0.44, hx, y0 - 0.1, -d / 2 + 0.22, PAL.steel, 0.01);
+            k.box(0.66, 0.004, 0.36, hx, y0 - 0.104, -d / 2 + 0.22, PAL.steelDark, 0);
+          }
+        });
+      }
+      // What stands on the worktop, set out in the stretches the hob and sink leave free.
+      const back = -d / 2 + 0.16;
+      const things: Thing[] = [];
+      if (set.appliances === it) {
+        things.push({ w: 0.28, draw: (x) => riceCooker(k, x, top, back) });
+        things.push({ w: 0.2, draw: (x) => kettle(k, x, top, back) });
+      }
+      if (sx !== null) {
+        things.push({ w: 0.3, draw: (x) => dishRack(k, x, top, 0.0) });
+        things.push({ w: 0.14, draw: (x) => soap(k, x, top, back) });
+      } else if (hx !== null) {
+        things.push({ w: 0.4, draw: (x) => board(k, x, top, 0.04) });
+        things.push({ w: 0.22, draw: (x) => crock(k, x, top, back) });
+      } else {
+        things.push({ w: 0.2, draw: (x) => canisters(k, x, top, back) });
+      }
+      setOut(-w / 2 + 0.03, w / 2 - 0.03, busy, things);
+    }, [0, top, 0]);
   },
 
   fridge(k, it) {
@@ -930,10 +970,10 @@ const makers: Record<string, Maker> = {
     for (const z of poles) k.rod([-0.618, y + 0.004, z], [0.618, y + 0.004, z], 0.011, 0.011, PAL.steel, 6);
     // The washing: a few things, each its own shape.
     shirt(k, -0.26, y, poles[0], PAL.white);
-    towel(k, 0.26, y + 0.012, poles[1], 0.46, 0.5, PAL.sage);
+    towel(k, 0.26, y + 0.012, poles[1], 0.46, 0.5, PAL.linen);
     shirt(k, -0.16, y, poles[2], PAL.inkLight);
     shorts(k, 0.3, y, poles[3], PAL.ink);
-    towel(k, -0.32, y + 0.012, poles[4], 0.34, 0.36, PAL.cream);
+    towel(k, -0.32, y + 0.012, poles[4], 0.34, 0.36, PAL.white);
   },
 
   bookshelf(k, it) {
@@ -947,7 +987,7 @@ const makers: Record<string, Maker> = {
     const rows = 5;
     const pitch = (h - 0.06 - t) / rows;
     for (let r = 0; r <= rows; r++) k.box(w, t, d, 0, 0.06 + r * pitch, 0, PAL.oak, 0.004);
-    k.box(w - 0.01, h - 0.06, 0.012, 0, 0.06, -d / 2 + 0.006, PAL.oakLight, 0.003);
+    k.box(w - 0.01, h - 0.06, 0.012, 0, 0.06, -d / 2 + 0.006, PAL.white, 0.003);
     k.box(w, 0.06, d - 0.03, 0, 0, -0.015, PAL.dark, 0.003);
     // Every bay of every shelf gets its own mix, sized to the room in it.
     for (let r = 0; r < rows; r++) {
@@ -1003,25 +1043,31 @@ const makers: Record<string, Maker> = {
   vanity(k, it) {
     const w = m(it.w, 700);
     const d = m(it.d, 460);
-    k.box(w, 0.44, d - 0.03, 0, 0.36, -0.015, PAL.oak, 0.008);
-    k.box(w - 0.01, 0.4, 0.012, 0, 0.375, d / 2 - 0.024, PAL.oakLight, 0.004);
-    k.box(w, 0.025, d, 0, 0.8, 0, PAL.quartz, 0.008);
-    // A basin standing on the top, a little oval, with the tap behind it.
-    k.frame(0, 0.825, 0.03, [0, 0, 0], () => k.lathe(BASIN, 0, 0, 0, PAL.white, 18), [1.2, 1, 1]);
-    k.cyl(0.016, 0.019, 0.03, 0, 0.825, -d / 2 + 0.06, PAL.steel, 12);
-    k.tube([[0, 0.85, -d / 2 + 0.06], [0, 0.96, -d / 2 + 0.06], [0, 0.98, -d / 2 + 0.1], [0, 0.955, -d / 2 + 0.15]], 0.008, 0.007, PAL.steel, 6, 8);
-    // A cup of toothbrushes, the soap, and a hand towel over a rail at the front.
-    k.cyl(0.03, 0.026, 0.09, w / 2 - 0.09, 0.825, -d / 2 + 0.08, PAL.sage, 12);
-    for (const dx of [-0.01, 0.012]) k.rod([w / 2 - 0.09 + dx, 0.86, -d / 2 + 0.08], [w / 2 - 0.09 + dx * 2, 1.0, -d / 2 + 0.085], 0.004, 0.004, dx < 0 ? PAL.white : PAL.inkLight, 4);
-    k.lathe([[0, 0], [0.028, 0], [0.028, 0.1], [0.01, 0.12], [0.008, 0.15], [0, 0.15]], -w / 2 + 0.08, 0.825, -d / 2 + 0.08, PAL.cream, 10);
-    k.rod([-0.17, 0.74, d / 2 - 0.012], [0.17, 0.74, d / 2 - 0.012], 0.006, 0.006, PAL.steel, 6);
-    for (const s of [-1, 1]) k.box(0.012, 0.012, 0.014, s * 0.17, 0.734, d / 2 - 0.019, PAL.steel, 0);
-    k.cyl(0.011, 0.011, 0.28, 0, 0.74 - 0.14, d / 2 - 0.013, PAL.linen, 10, [0, 0, HALF]);
-    k.box(0.28, 0.3, 0.006, 0, 0.44, d / 2 - 0.004, PAL.linen, 0.002);
-    // The mirror, a rounded oblong in a pale timber frame, goes with its wall.
+    // All of it hangs on the wall, and goes with the wall when that is cut down for the camera.
+    k.hang(0, 0.6, -d / 2, () => {
+      // A walnut cabinet under the basin top, with a towel on a rail at its front.
+      k.box(w, 0.4, d - 0.03, 0, 0.4, -0.015, PAL.walnut, 0.008);
+      k.box(w - 0.01, 0.37, 0.012, 0, 0.415, d / 2 - 0.024, PAL.walnut, 0.004);
+      k.rod([-0.17, 0.74, d / 2 - 0.012], [0.17, 0.74, d / 2 - 0.012], 0.006, 0.006, PAL.steel, 6);
+      for (const s of [-1, 1]) k.box(0.012, 0.012, 0.014, s * 0.17, 0.734, d / 2 - 0.019, PAL.steel, 0);
+      k.cyl(0.011, 0.011, 0.28, 0, 0.74 - 0.14, d / 2 - 0.013, PAL.white, 10, [0, 0, HALF]);
+      k.box(0.28, 0.3, 0.006, 0, 0.44, d / 2 - 0.004, PAL.white, 0.002);
+      // The basin top, the basin and its tap are the flat's own, and stay on the wall when it is shown bare.
+      k.as('flat', () => {
+        k.box(w, 0.025, d, 0, 0.8, 0, PAL.quartz, 0.008);
+        k.frame(0, 0.825, 0.03, [0, 0, 0], () => k.lathe(BASIN, 0, 0, 0, PAL.white, 18), [1.2, 1, 1]);
+        k.cyl(0.016, 0.019, 0.03, 0, 0.825, -d / 2 + 0.06, PAL.steel, 12);
+        k.tube([[0, 0.85, -d / 2 + 0.06], [0, 0.96, -d / 2 + 0.06], [0, 0.98, -d / 2 + 0.1], [0, 0.955, -d / 2 + 0.15]], 0.008, 0.007, PAL.steel, 6, 8);
+      });
+      // A cup of toothbrushes and the soap.
+      k.cyl(0.03, 0.026, 0.09, w / 2 - 0.09, 0.825, -d / 2 + 0.08, PAL.sage, 12);
+      for (const dx of [-0.01, 0.012]) k.rod([w / 2 - 0.09 + dx, 0.86, -d / 2 + 0.08], [w / 2 - 0.09 + dx * 2, 1.0, -d / 2 + 0.085], 0.004, 0.004, dx < 0 ? PAL.white : PAL.inkLight, 4);
+      k.lathe([[0, 0], [0.028, 0], [0.028, 0.1], [0.01, 0.12], [0.008, 0.15], [0, 0.15]], -w / 2 + 0.08, 0.825, -d / 2 + 0.08, PAL.cream, 10);
+    });
+    // The mirror, a rounded oblong in a slim black frame, goes with its wall.
     k.hang(0, 1.35, -d / 2, () => {
-      k.soft(w - 0.08, 0.016, 0.74, 0, 1.35 - 0.008, -d / 2 + 0.008, PAL.oakLight, [0.2, 0.3], [HALF, 0, 0], 12, 0);
-      k.soft(w - 0.11, 0.012, 0.71, 0, 1.35 - 0.006, -d / 2 + 0.018, PAL.mirror, [0.2, 0.3], [HALF, 0, 0], 12, 0);
+      k.soft(w - 0.08, 0.016, 0.74, 0, 1.35 - 0.008, -d / 2 + 0.008, PAL.dark, [0.2, 0.3], [HALF, 0, 0], 12, 0);
+      k.soft(w - 0.1, 0.012, 0.72, 0, 1.35 - 0.006, -d / 2 + 0.018, PAL.mirror, [0.2, 0.3], [HALF, 0, 0], 12, 0);
     });
   },
 
@@ -1034,8 +1080,8 @@ const makers: Record<string, Maker> = {
     for (const s of [-1, 1]) k.box(0.02, 1.97, 0.022, s * (w / 2 - 0.01), 0, 0, PAL.steel, 0.004);
     // A towel over the top rail, hanging both sides of the glass.
     const tx = w / 2 - 0.3;
-    k.cyl(0.009, 0.009, 0.34, tx, 1.966 - 0.17, 0, PAL.sage, 8, [0, 0, HALF]);
-    for (const s of [-1, 1]) k.box(0.34, 0.46, 0.003, tx, 1.5, s * 0.0095, PAL.sage, 0);
+    k.cyl(0.009, 0.009, 0.34, tx, 1.966 - 0.17, 0, PAL.white, 8, [0, 0, HALF]);
+    for (const s of [-1, 1]) k.box(0.34, 0.46, 0.003, tx, 1.5, s * 0.0095, PAL.white, 0);
   },
 
   rack(k, it) {
@@ -1077,11 +1123,79 @@ const makers: Record<string, Maker> = {
       k.cyl(0.095, 0.095, 0.022, x, 2.2 - 0.011, 0.011, PAL.steel, 24, [HALF, 0, 0]);
       k.cyl(0.06, 0.06, 0.028, x, 2.2 - 0.014, 0.014, PAL.steelDark, 20, [HALF, 0, 0]);
     }
+  },
+
+  standingFan(k) {
+    // The standing fan nearly every flat here has, whatever its air-conditioning: a weighted round foot, a pole
+    // to about chest height, and its head turned into the room.
+    k.lathe([[0, 0], [0.17, 0], [0.166, 0.022], [0.07, 0.045], [0, 0.048]], 0, 0, 0, PAL.white, 24);
+    k.rod([0, 0.045, 0], [0, 0.72, 0], 0.017, 0.017, PAL.white, 10);
+    k.rod([0, 0.72, 0], [0, 1.0, 0], 0.012, 0.012, PAL.steel, 8);
+    k.frame(0, 0, 0, [0, 0, 0], () => fanHead(k, 0, 0.66, 0), [1.55, 1.55, 1.55]);
+  },
+
+  ceilingFan(k, _it, set) {
+    // A ceiling fan with its light, as most living rooms here have: a canopy, a short downrod, a flat motor,
+    // three blades sweeping 1.3 m, and the light's diffuser underneath, which glows when the lamps are on.
+    const H = set.height;
+    k.cyl(0.07, 0.075, 0.035, 0, H - 0.035, 0, TONE.fan, 20);
+    k.rod([0, H - 0.035, 0], [0, H - 0.27, 0], 0.011, 0.011, TONE.fan, 8);
+    const y = H - 0.37;
+    k.lathe(MOTOR, 0, y, 0, TONE.fan, 28);
+    for (let i = 0; i < 3; i++) {
+      k.frame(0, y + 0.03, 0, [0, (i / 3) * Math.PI * 2 + 0.4, 0], () => {
+        k.box(0.1, 0.012, 0.03, 0.15, 0, 0, TONE.fan, 0);
+        k.frame(0.41, 0.006, 0, [0.16, 0, 0], () => {
+          // A blade: a thin board, a little narrower at its root.
+          k.box(0.4, 0.009, 0.135, 0.06, -0.0045, 0, TONE.fan, 0);
+          k.box(0.12, 0.009, 0.1, -0.2, -0.0045, 0, TONE.fan, 0);
+        });
+      });
+    }
+    k.lathe([[0, -0.042], [0.08, -0.036], [0.118, -0.016], [0.124, 0.002]], 0, y, 0, PAL.white, 28, 'lamp');
+  },
+
+  ceilingLight(k, it, set) {
+    // A flush round light: a slim base on the ceiling, its diffuser under it.
+    const H = set.height;
+    const r = m(num(it, 'size') ?? undefined, 380) / 2;
+    k.cyl(r, r, 0.03, 0, H - 0.03, 0, PAL.white, 28);
+    k.lathe([[0, 0], [r * 0.82, 0.004], [r * 0.93, 0.016], [r * 0.95, 0.03]], 0, H - 0.058, 0, PAL.white, 28, 'lamp');
+  },
+
+  curtain(k, it) {
+    // Day curtains drawn back to either side of a window, on a slim track above it: the view and the sun come
+    // through, and the room reads as lived in. Where something stands under one side, that side stops above it.
+    const w = m(it.w, 1800);
+    const top = (num(it, 'top') ?? 2480) / 1000;
+    const z = 0.075;
+    const side = (s: -1 | 1) => {
+      const key = s < 0 ? 'l' : 'r';
+      const sw = (num(it, key) ?? 0) / 1000;
+      const reach = (num(it, `${key}Reach`) ?? 0) / 1000;
+      const hem = (num(it, `${key}Hem`) ?? 15) / 1000;
+      return { sw, reach, hem };
+    };
+    const L = side(-1);
+    const R = side(1);
+    const x0 = -w / 2 - L.reach - 0.03;
+    const x1 = w / 2 + R.reach + 0.03;
+    k.box(x1 - x0, 0.022, 0.03, (x0 + x1) / 2, top, z, PAL.white, 0);
+    for (const [s, c] of [[-1, L], [1, R]] as const) {
+      if (c.sw < 0.05) continue;
+      const cx = s * (w / 2 + c.reach - c.sw / 2);
+      k.drape(c.sw, top - c.hem - 0.005, 0.1, Math.max(2, Math.round(c.sw / 0.06)), cx, c.hem, z, TONE.curtain, 0.12);
+    }
   }
 };
 
 /** Height at which pieces hung on a wall sit, metres. They appear there, and leave with their wall. */
 export const MOUNTED: Record<string, number> = { aircon: 2.34, hsVent: 2.2 };
+
+/** Pieces that hang from the ceiling: there only from inside, under a ceiling, and never over the open dollhouse. */
+const CEILING = new Set(['ceilingFan', 'ceilingLight', 'pendant']);
+/** Pieces as tall as a room that stand against a wall, and are cut with it when it is cut down for the camera. */
+const BUILT_IN = new Set(['wardrobe', 'bookshelf', 'fridge', 'rack']);
 
 /** The middle of a piece's back edge, where it meets the wall it stands against. */
 function behind(it: Item): Item {
@@ -1091,27 +1205,52 @@ function behind(it: Item): Item {
 }
 
 /**
+ * Whether a piece is part of the flat as it is handed over, and so stays when
+ * the flat is shown bare: the WC, and the kitchen counter that holds the sink.
+ * (A vanity's basin stays too, though its cabinet goes: see its maker.)
+ */
+function heldBy(it: Item): Hold {
+  if (CEILING.has(it.kind)) return 'ceiling';
+  if (it.kind === 'wc') return 'flat';
+  if (it.kind === 'counter' && num(it, 'sink') !== null) return 'flat';
+  return 'loose';
+}
+
+function placing(it: Item, set: Setting, plan: Plan, wallOf: (it: Item) => number): PlaceOptions {
+  if (CEILING.has(it.kind)) return { hold: 'ceiling', pivotY: set.height };
+  if (it.kind === 'curtain') return { wall: wallOf(it), pivotY: (num(it, 'top') ?? 2480) / 1000 };
+  const mount = MOUNTED[it.kind];
+  if (mount !== undefined) return { wall: wallOf(it), pivotY: mount };
+  const back = behind(it);
+  const wall = wallOf(back);
+  // Built in only where it really stands against that wall, not merely nearest it.
+  const w = plan.walls[wall];
+  const against = !!w && Math.abs((back.x - w.a[0]) * -(w.b[1] - w.a[1]) + (back.y - w.a[1]) * (w.b[0] - w.a[0])) / Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) < w.t / 2 + 60;
+  return { back: wall, hold: heldBy(it), builtIn: BUILT_IN.has(it.kind) && against };
+}
+
+/**
  * Builds every furnishing of a plan into the kit. Delay staggers the pop-in
  * by distance from a point; `wallOf` finds the wall a mounted piece hangs on,
  * and the wall a floor piece stands against, for what it hangs there.
  */
 export function furnish(
   k: Kit,
-  items: Item[],
+  plan: Plan,
   toWorld: (x: number, y: number) => [number, number],
   delayOf: (x: number, y: number) => number,
   wallOf: (it: Item) => number
 ): void {
+  const items = plan.items;
   const counters = items.filter((it) => it.kind === 'counter');
   const set: Setting = {
-    appliances: counters.find((it) => num(it, 'hob') === null && num(it, 'sink') === null) ?? counters.find((it) => num(it, 'hob') !== null) ?? null
+    appliances: counters.find((it) => num(it, 'hob') === null && num(it, 'sink') === null) ?? counters.find((it) => num(it, 'hob') !== null) ?? null,
+    height: plan.height / 1000
   };
   for (const it of items) {
     const make = makers[it.kind];
     if (!make) continue;
     const [x, z] = toWorld(it.x, it.y);
-    const mount = MOUNTED[it.kind];
-    const opts: PlaceOptions = mount === undefined ? { back: wallOf(behind(it)) } : { wall: wallOf(it), pivotY: mount };
-    k.place(x, z, turn[it.face ?? 'S'], delayOf(it.x, it.y), () => make(k, it, set), opts);
+    k.place(x, z, turn[it.face ?? 'S'], delayOf(it.x, it.y), () => make(k, it, set), placing(it, set, plan, wallOf));
   }
 }

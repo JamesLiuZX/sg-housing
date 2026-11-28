@@ -13,6 +13,7 @@ export class Merger {
   private piv: number[] = [];
   private del: number[] = [];
   private wal: number[] = [];
+  private hol: number[] = [];
   private idx: number[] = [];
   private v = new THREE.Vector3();
   private nm = new THREE.Matrix3();
@@ -21,7 +22,12 @@ export class Merger {
     return this.pos.length === 0;
   }
 
-  add(geo: THREE.BufferGeometry, m: THREE.Matrix4, color: THREE.Color, pivot: THREE.Vector3, delay: number, wall: number): void {
+  /** Triangles collected so far. */
+  get triangles(): number {
+    return this.idx.length / 3;
+  }
+
+  add(geo: THREE.BufferGeometry, m: THREE.Matrix4, color: THREE.Color, pivot: THREE.Vector3, delay: number, wall: number, hold = 0): void {
     const p = geo.getAttribute('position');
     const n = geo.getAttribute('normal');
     // A shape may carry its own shading, a paler midrib or a darker underside, as a tint on its colour.
@@ -38,6 +44,7 @@ export class Merger {
       this.piv.push(pivot.x, pivot.y, pivot.z);
       this.del.push(delay);
       this.wal.push(wall);
+      this.hol.push(hold);
     }
     const index = geo.getIndex();
     if (index) for (let i = 0; i < index.count; i++) this.idx.push(base + index.getX(i));
@@ -53,6 +60,7 @@ export class Merger {
     g.setAttribute('aPivot', new THREE.Float32BufferAttribute(this.piv, 3));
     g.setAttribute('aDelay', new THREE.Float32BufferAttribute(this.del, 1));
     g.setAttribute('aWall', new THREE.Float32BufferAttribute(this.wal, 1));
+    g.setAttribute('aHold', new THREE.Float32BufferAttribute(this.hol, 1));
     g.setIndex(this.idx);
     g.computeBoundingSphere();
     return g;
@@ -60,6 +68,16 @@ export class Merger {
 }
 
 type Target = 'solid' | 'glass' | 'lamp';
+
+/**
+ * What becomes of a piece as the flat is shown bare, and in the dollhouse.
+ * `loose`: furniture, there only when the flat is furnished. `flat`: part of
+ * the flat as it is handed over (a WC, a basin, the kitchen sink): it comes
+ * up with the walls and stays when the flat is shown bare. `ceiling`: hangs
+ * from the ceiling, so it is there only from inside, under a ceiling, and
+ * never floats over the open top of the dollhouse.
+ */
+export type Hold = 'loose' | 'flat' | 'ceiling';
 
 export interface PlaceOptions {
   /** The wall this object hangs on or stands in, so it is cut down with it. */
@@ -72,6 +90,76 @@ export interface PlaceOptions {
    * leaves with that wall, rather than float in front of its cut stub.
    */
   back?: number;
+  /** `loose` when left out. */
+  hold?: Hold;
+  /**
+   * Built in against its `back` wall and as tall as a room (a wardrobe, a
+   * bookshelf): when that wall is cut down for the camera, the piece is cut
+   * at the same height, as an architect's section cuts both.
+   */
+  builtIn?: boolean;
+}
+
+/**
+ * The hold as each vertex carries it (aHold): 0 loose; 1 to 2 the flat's own,
+ * the fraction past 1 being when it comes up as the walls rise; 3 ceiling;
+ * 10 + i loose and built in against wall i.
+ */
+function holdValue(h: Hold, stagger: number, cutWith: number): number {
+  if (h === 'flat') return 1 + Math.min(1, Math.max(0, stagger));
+  if (h === 'ceiling') return 3;
+  return cutWith >= 0 ? 10 + cutWith : 0;
+}
+
+const HOLD_HEAD = /* glsl */ `
+attribute float aHold;
+uniform float uBlkHoldRise;
+uniform float uBlkHoldInside;
+float blkHoldBack(float t) {
+  float u = t - 1.0;
+  return 1.0 + 2.2 * u * u * u + 1.2 * u * u;
+}
+`;
+
+/** A built-in piece is cut where its wall is, exactly as the wall shader cuts the wall. */
+const HOLD_CUT = /* glsl */ `
+if (aHold > 9.5) {
+  float blkHoldTop = mix(uCutSpan.y, uCutSpan.x, smoothstep(0.0, 1.0, uCut[int(aHold - 9.5)]));
+  transformed.y = min(transformed.y, blkHoldTop) + max(transformed.y - blkHoldTop, 0.0) * 0.0002;
+}
+`;
+
+const HOLD_BODY = /* glsl */ `
+if (aHold > 0.5 && aHold < 9.5) {
+  // The flat's own pieces were left whole by the furniture's pop; they come up with the walls instead.
+  // What hangs from the ceiling grows down from it as the ceiling closes over a visitor.
+  float blkHoldS = aHold < 2.5
+    ? blkHoldBack(clamp((uBlkHoldRise - (aHold - 1.0) * 0.62) / 0.38, 0.0, 1.0))
+    : smoothstep(0.55, 1.0, uBlkHoldInside);
+  transformed = aPivot + (transformed - aPivot) * blkHoldS;
+}
+`;
+
+/**
+ * Teaches a furniture material, or its depth material, the per-vertex hold
+ * (see `Hold`). It goes in after the material's own hooks, just before
+ * three's project_vertex chunk, so it works on whatever they have done to
+ * `transformed`; wrap the depth material too, so shadows agree.
+ */
+export function holdable<T extends THREE.Material>(mat: T, u: { uRise: THREE.IUniform<number>; uInside: THREE.IUniform<number> }): T {
+  const before = mat.onBeforeCompile;
+  const key = mat.customProgramCacheKey.bind(mat);
+  mat.onBeforeCompile = (shader, renderer) => {
+    before.call(mat, shader, renderer);
+    if (!shader.vertexShader.includes('#include <project_vertex>')) return;
+    Object.assign(shader.uniforms, { uBlkHoldRise: u.uRise, uBlkHoldInside: u.uInside });
+    const pivot = shader.vertexShader.includes('attribute vec3 aPivot;') ? '' : 'attribute vec3 aPivot;\n';
+    // Only a material that cuts walls can cut what is built in; shadows keep the flat whole, as for the walls.
+    const cut = shader.vertexShader.includes('uniform float uCut[') && shader.vertexShader.includes('uniform vec2 uCutSpan;') ? HOLD_CUT : '';
+    shader.vertexShader = HOLD_HEAD + pivot + shader.vertexShader.replace('#include <project_vertex>', cut + HOLD_BODY + '#include <project_vertex>');
+  };
+  mat.customProgramCacheKey = () => key() + '|hold';
+  return mat;
 }
 
 /** The shape of a leaf and how it is held, for `Kit.leaf`. */
@@ -133,6 +221,12 @@ export class Kit {
   private delay = 0;
   private wall = -1;
   private back = -1;
+  /** The piece's own delay, kept while parts of it switch hold. */
+  private stagger = 0;
+  private holdKind: Hold = 'loose';
+  private hold = 0;
+  /** The wall a built-in piece is cut with, or -1. */
+  private cutWith = -1;
   private tmp = new THREE.Matrix4();
   private e = new THREE.Euler();
 
@@ -140,15 +234,42 @@ export class Kit {
     return this.stack[this.stack.length - 1];
   }
 
+  private setHold(h: Hold): void {
+    this.holdKind = h;
+    this.hold = holdValue(h, this.stagger, this.cutWith);
+    // The furniture's pop must leave the flat's own pieces whole; the hold brings them up with the walls instead.
+    this.delay = h === 'flat' ? -1 : this.stagger;
+  }
+
   /** Start a new object at a floor position, turned about the vertical. */
   place(x: number, z: number, rotY: number, delay: number, fn: () => void, opts: PlaceOptions = {}): void {
     this.stack.push(new THREE.Matrix4().makeRotationY(rotY).setPosition(x, 0, z));
     this.pivot.set(x, opts.pivotY ?? 0, z);
-    this.delay = delay;
+    this.stagger = delay;
     this.wall = opts.wall ?? -1;
     this.back = opts.back ?? -1;
+    this.cutWith = opts.builtIn ? this.back : -1;
+    this.setHold(opts.hold ?? 'loose');
     fn();
+    this.cutWith = -1;
+    this.setHold('loose');
     this.stack.pop();
+  }
+
+  /**
+   * Parts of the current piece that come and go as `h` says rather than as
+   * the piece does: the things set out on a kitchen counter that stays when
+   * the flat is shown bare, or the basin of a vanity, which stays when its
+   * cabinet goes. They grow from `at` (in the piece's frame) when it is given.
+   */
+  as(h: Hold, fn: () => void, at?: Vec3): void {
+    const kind = this.holdKind;
+    const pivot = this.pivot.clone();
+    this.setHold(h);
+    if (at) this.pivot.set(at[0], at[1], at[2]).applyMatrix4(this.top);
+    fn();
+    this.setHold(kind);
+    this.pivot.copy(pivot);
   }
 
   /** A nested frame inside the current object. */
@@ -190,7 +311,7 @@ export class Kit {
 
   private put(geo: THREE.BufferGeometry, local: THREE.Matrix4, hex: number, to: Target): void {
     const m = this.top.clone().multiply(local);
-    this[to].add(geo, m, col(hex), this.pivot, this.delay, this.wall);
+    this[to].add(geo, m, col(hex), this.pivot, this.delay, this.wall, this.hold);
   }
 
   private emit(geo: THREE.BufferGeometry, x: number, y: number, z: number, hex: number, rot: Vec3 | undefined, to: Target): void {
@@ -417,6 +538,52 @@ export class Kit {
       n.setXYZ(i, nx * c - nz * s, n.getY(i), nx * s + nz * c);
     }
     this.emit(geo, x, y0 + h / 2, z, hex, rot, 'solid');
+  }
+
+  /**
+   * Cloth hanging in folds, as a curtain drawn back: w wide across x, from
+   * y0 up to y0 + h, its folds `depth` deep about z, `folds` of them. Toward
+   * the hem the folds open out by `flare` of the width, as gathered cloth
+   * does. Both faces are drawn, the hollows of the folds a little darker.
+   */
+  drape(w: number, h: number, depth: number, folds: number, x: number, y0: number, z: number, hex: number, flare = 0.25): void {
+    const cols = Math.max(4, Math.round(folds) * 6);
+    const rows = [0, 0.45, 1];
+    const pos: number[] = [];
+    const nor: number[] = [];
+    const tint: number[] = [];
+    const idx: number[] = [];
+    const amp = depth / 2;
+    const k = (Math.round(folds) * Math.PI * 2) / cols;
+    for (const side of [1, -1]) {
+      const base = pos.length / 3;
+      for (const t of rows) {
+        // t runs from the hem (0) to the heading (1).
+        const spread = 1 + flare * (1 - t);
+        const y = y0 + h * t;
+        for (let i = 0; i <= cols; i++) {
+          const ph = i * k;
+          const px = (i / cols - 0.5) * w * spread;
+          const pz = amp * Math.sin(ph);
+          // The slope of the folds along x gives the normal of the front face.
+          const dz = amp * Math.cos(ph) * k / ((w * spread) / cols);
+          const l = Math.hypot(dz, 1);
+          pos.push(px, y, pz + side * 0.002);
+          nor.push((-dz / l) * side, 0, (1 / l) * side);
+          const shade = 0.8 + 0.2 * (0.5 + 0.5 * Math.sin(ph) * side);
+          tint.push(shade, shade, shade);
+        }
+      }
+      for (let j = 0; j < rows.length - 1; j++) {
+        for (let i = 0; i < cols; i++) {
+          const a = base + j * (cols + 1) + i;
+          const b = a + cols + 1;
+          if (side > 0) idx.push(a, a + 1, b, a + 1, b + 1, b);
+          else idx.push(a, b, a + 1, a + 1, b, b + 1);
+        }
+      }
+    }
+    this.emit(geometry(pos, nor, idx, tint), x, 0, z, hex, undefined, 'solid');
   }
 
   /**

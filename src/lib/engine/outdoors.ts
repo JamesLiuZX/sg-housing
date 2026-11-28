@@ -24,8 +24,10 @@ varying vec3 vDir;
 void main() {
   // On the far plane, so the depth test leaves it only the pixels nothing else has covered.
   gl_Position = vec4(position.xy, 1.0, 1.0);
-  vec4 v = inverse(projectionMatrix) * vec4(position.xy, 1.0, 1.0);
-  vDir = transpose(mat3(viewMatrix)) * (v.xyz / v.w);
+  // The ray through this corner, from the rows of the projection that a near plane cut along the floor leaves alone,
+  // so the floor's mirror (reflection.ts) sees the same sky.
+  vec3 ray = vec3((position.x + projectionMatrix[2][0]) / projectionMatrix[0][0], (position.y + projectionMatrix[2][1]) / projectionMatrix[1][1], -1.0);
+  vDir = transpose(mat3(viewMatrix)) * ray;
 }`;
 
 const SKY_FRAG = /* glsl */ `
@@ -38,6 +40,7 @@ uniform vec3 uSunGlow;
 uniform vec3 uSunDisc;
 uniform float uSunUp;
 uniform float uOpacity;
+uniform float uBright;
 varying vec3 vDir;
 #include <common>
 #include <dithering_pars_fragment>
@@ -52,7 +55,9 @@ void main() {
   float s = max(dot(d, uSunDir), 0.0);
   c += uSunGlow * uSunUp * (0.16 * pow(s, 24.0) + 0.3 * pow(s, 320.0));
   c = mix(c, uSunDisc, uSunUp * smoothstep(0.99974, 0.99990, s));
-  gl_FragColor = vec4(c, uOpacity);
+  // Seen from a room exposed for the room, the daytime sky is brighter than anything inside; the tone map rolls it toward white.
+  gl_FragColor = vec4(c * uBright, uOpacity);
+  #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #include <dithering_fragment>
 }`;
@@ -69,6 +74,8 @@ export interface SkyUniforms {
   uSunDisc: THREE.IUniform<THREE.Color>;
   uSunUp: THREE.IUniform<number>;
   uOpacity: THREE.IUniform<number>;
+  /** How much brighter than its page colours the sky is drawn: above 1 by day, seen from inside a room. */
+  uBright: THREE.IUniform<number>;
 }
 
 export class Outdoors {
@@ -96,7 +103,8 @@ export class Outdoors {
       uSunGlow: { value: new THREE.Color() },
       uSunDisc: { value: new THREE.Color(0xffb04d) },
       uSunUp: { value: 0 },
-      uOpacity: { value: 0 }
+      uOpacity: { value: 0 },
+      uBright: { value: 1 }
     };
     const mat = new THREE.ShaderMaterial({
       uniforms: { ...this.u },

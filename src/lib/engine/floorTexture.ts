@@ -1,20 +1,92 @@
 import { boundsOf, frameOf, pointInPoly, solidSpans } from '../plan/geometry';
 import type { Finish, Item, Plan, Pt } from '../plan/types';
 
-export interface FloorBake {
-  /** The finishes, in colour. */
-  canvas: HTMLCanvasElement;
-  /**
-   * Contact shading, applied to sky light only, never to sunlight: red where
-   * walls meet the floor, green where furniture does, so the furniture's can
-   * come and go with the furniture. White is open floor.
-   */
-  ao: HTMLCanvasElement;
-  /** Plan-space rectangle both canvases cover, mm. */
-  minX: number;
-  minY: number;
-  sizeX: number;
-  sizeY: number;
+/**
+ * How a floor is drawn, from its finish and the room it is in. HDB hands a
+ * new flat over with tiles in the kitchen, bathrooms and service yard; living
+ * rooms and bedrooms are most often finished in polished porcelain and
+ * timber-look vinyl. All of these are generic to HDB flats and none asserts
+ * a particular renovation.
+ *
+ * - porcelain: polished porcelain, 600 mm square, fine grout. Mirrors the room.
+ * - kitchen: the same 600 mm tile, semi-polished: a dimmer, softer reflection.
+ * - planks: timber-look vinyl, 180 by 1220 mm, along the room's long side. A satin sheen.
+ * - ceramic: matt ceramic, 300 mm square, wider grout. No reflection.
+ * - screed: cement screed, as in a household shelter or a common corridor.
+ */
+export type FloorLook = 'porcelain' | 'kitchen' | 'planks' | 'ceramic' | 'screed';
+
+export interface LookSpec {
+  /** One seamless repeat of the pattern, mm: along u, then v. For planks, u runs along the boards. */
+  period: [number, number];
+  /** The pattern's canvas, pixels, for the period above. */
+  px: [number, number];
+  /** How strongly the floor mirrors the room at grazing angles, 0 (matt) to 1 (polished porcelain). */
+  gloss: number;
+  /** How fast a reflection blurs with the distance between the floor and what it reflects, radians of spread. */
+  rough: number;
+  /** Multiplies the painted colour: the kitchen's tile is the porcelain's, a little greyer. sRGB hex. */
+  tint: number;
+}
+
+export const LOOKS: Record<FloorLook, LookSpec> = {
+  porcelain: { period: [2400, 2400], px: [1024, 1024], gloss: 1, rough: 0.035, tint: 0xffffff },
+  kitchen: { period: [2400, 2400], px: [1024, 1024], gloss: 0.45, rough: 0.1, tint: 0xeeeeee },
+  planks: { period: [2440, 1440], px: [1280, 756], gloss: 0.28, rough: 0.16, tint: 0xffffff },
+  ceramic: { period: [1200, 1200], px: [512, 512], gloss: 0, rough: 0, tint: 0xffffff },
+  screed: { period: [3000, 3000], px: [512, 512], gloss: 0, rough: 0, tint: 0xffffff }
+};
+
+/** Tile and plank sizes, mm, as laid. */
+export const TILE = 600;
+export const SMALL_TILE = 300;
+export const PLANK_W = 180;
+export const PLANK_L = 1220;
+/**
+ * Where each of the eight rows of planks in one repeat has an end joint, as
+ * a share of a board's length. The repeat is two boards long and eight rows
+ * wide, so each row holds two boards of their own, and no two neighbouring
+ * rows have end joints within 150 mm of each other, across the repeat's
+ * edges too.
+ */
+export const PLANK_STAGGER = [0, 0.5, 0.25, 0.75, 0.125, 0.625, 0.375, 0.875] as const;
+/** Boards in one row of the repeat. */
+export const PLANK_RUN = 2;
+
+const KITCHEN = /kitchen/i;
+
+/** The look of a room's floor: its finish, with a kitchen's tiles drawn as 600 mm tile rather than the bathrooms' 300 mm. */
+export function floorLook(finish: Finish, room?: { id: string; name: string }): FloorLook {
+  switch (finish) {
+    case 'porcelain':
+      return 'porcelain';
+    case 'vinyl':
+      return 'planks';
+    case 'cement':
+      return 'screed';
+    default:
+      return room && (KITCHEN.test(room.id) || KITCHEN.test(room.name)) ? 'kitchen' : 'ceramic';
+  }
+}
+
+/**
+ * Texture coordinates for a point on the plan, in repeats of the look's
+ * pattern. Tiles share one grid across the flat, started from the inner face
+ * of its walls, so open-plan rooms in the same tile run on without a seam.
+ * Planks run along the long side of their room, from its corner.
+ */
+export function floorUv(look: FloorLook, x: number, y: number, origin: Pt, alongY = false): [number, number] {
+  const [pu, pv] = LOOKS[look].period;
+  const dx = x - origin[0];
+  const dy = y - origin[1];
+  return alongY ? [dy / pu, dx / pv] : [dx / pu, dy / pv];
+}
+
+/** Whether a room's boards run down the plan (along y) rather than across it: along its longer side. */
+export function planksAlongY(poly: Pt[]): boolean {
+  const xs = poly.map((p) => p[0]);
+  const ys = poly.map((p) => p[1]);
+  return Math.max(...ys) - Math.min(...ys) > Math.max(...xs) - Math.min(...xs);
 }
 
 /** Deterministic noise, so a flat looks the same every time it is opened. */
@@ -26,76 +98,173 @@ function rng(seed: number): () => number {
   };
 }
 
-function shade(hex: string, k: number): string {
+function rgb(hex: string, k: number, warm = 0): string {
   const n = parseInt(hex.slice(1), 16);
-  const f = (v: number) => Math.max(0, Math.min(255, Math.round(v * k)));
-  return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
+  const f = (v: number, w: number) => Math.max(0, Math.min(255, Math.round(v * k + w)));
+  return `rgb(${f(n >> 16, warm)},${f((n >> 8) & 255, 0)},${f(n & 255, -warm)})`;
 }
 
-/** Finishes at true size, kept quiet: the joints are there when you look, and gone when you do not. */
-function paintFinish(ctx: CanvasRenderingContext2D, finish: Finish, x0: number, y0: number, x1: number, y1: number, s: number, seed: number): void {
-  const rand = rng(seed);
-  const px = (mm: number) => mm * s;
-  if (finish === 'vinyl') {
-    // Timber-look planks, 180 by 1220 mm, laid along the long side of the room with staggered ends.
-    const along = x1 - x0 >= y1 - y0;
-    const plankW = 180;
-    const plankL = 1220;
-    const across0 = along ? y0 : x0;
-    const across1 = along ? y1 : x1;
-    const run0 = along ? x0 : y0;
-    const run1 = along ? x1 : y1;
-    const rect = (r: number, a: number, len: number, wid: number) => {
-      if (along) ctx.fillRect(px(r), px(a), px(len), px(wid));
-      else ctx.fillRect(px(a), px(r), px(wid), px(len));
-    };
-    for (let a = across0; a < across1; a += plankW) {
-      let r = run0 - rand() * plankL;
-      while (r < run1) {
-        const len = plankL * (0.8 + rand() * 0.4);
-        ctx.fillStyle = shade('#d3b58c', 0.955 + rand() * 0.075);
-        rect(r, a, len + 2 / s, plankW + 2 / s);
-        // A few long streaks of grain.
-        for (let g = 0; g < 4; g++) {
-          ctx.fillStyle = rand() < 0.5 ? 'rgba(120,84,46,0.07)' : 'rgba(255,240,215,0.08)';
-          rect(r + rand() * len * 0.2, a + 12 + rand() * (plankW - 24), len * (0.5 + rand() * 0.5), 4 + rand() * 8);
-        }
-        ctx.fillStyle = 'rgba(88,58,30,0.2)';
-        rect(r, a, 1 / s, plankW);
-        r += len;
+/** Draws `fn` at x, y and at its copies one repeat away on every side, so what crosses an edge comes back on the other. */
+function wrapped(w: number, h: number, x: number, y: number, fn: (x: number, y: number) => void): void {
+  for (const dx of [-w, 0, w]) for (const dy of [-h, 0, h]) fn(x + dx, y + dy);
+}
+
+/** Soft, faint clouds over the whole repeat: the body of a tile or a screed, never a pattern of its own. */
+function clouds(ctx: CanvasRenderingContext2D, w: number, h: number, rand: () => number, count: number, size: [number, number], alpha: number, dark: string, light: string): void {
+  for (let i = 0; i < count; i++) {
+    const r = size[0] + rand() * (size[1] - size[0]);
+    const x = rand() * w;
+    const y = rand() * h;
+    const c = rand() < 0.5 ? dark : light;
+    wrapped(w, h, x, y, (cx, cy) => {
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+      g.addColorStop(0, `rgba(${c},${alpha})`);
+      g.addColorStop(1, `rgba(${c},0)`);
+      ctx.fillStyle = g;
+      ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+    });
+  }
+}
+
+/** A grid of square tiles, each its own faint shade. */
+function tiles(ctx: CanvasRenderingContext2D, look: LookSpec, size: number, base: string, vary: number, rand: () => number): void {
+  const n = Math.round(look.period[0] / size);
+  const step = look.px[0] / n;
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      ctx.fillStyle = rgb(base, 1 - vary + rand() * vary * 2, (rand() - 0.5) * 1.6);
+      ctx.fillRect(i * step, j * step, step, step);
+    }
+  }
+}
+
+/** Grout on a square grid. Each joint straddles a tile edge, so the repeat's own edges carry half a joint each and meet whole. */
+function groutLines(ctx: CanvasRenderingContext2D, w: number, h: number, step: number, grout: string, groutPx: number): void {
+  ctx.fillStyle = grout;
+  for (let x = 0; x <= w + 0.5; x += step) ctx.fillRect(x - groutPx / 2, 0, groutPx, h);
+  for (let y = 0; y <= h + 0.5; y += step) ctx.fillRect(0, y - groutPx / 2, w, groutPx);
+}
+
+/** Paints one seamless repeat of a look. */
+function paint(look: FloorLook): HTMLCanvasElement {
+  const spec = LOOKS[look];
+  const [w, h] = spec.px;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  const rand = rng(look.length * 7919 + 17);
+  const pxPerMm = w / spec.period[0];
+
+  switch (look) {
+    case 'porcelain':
+    case 'kitchen': {
+      // Pale warm grey, the colour of most polished porcelain laid in HDB flats; a faint cloud in the body.
+      tiles(ctx, spec, TILE, '#e7e3dc', 0.012, rand);
+      clouds(ctx, w, h, rand, 90, [40, 160], 0.035, '120,110,96', '255,252,246');
+      groutLines(ctx, w, h, TILE * pxPerMm, 'rgba(150,140,126,0.55)', 2 * pxPerMm);
+      break;
+    }
+    case 'ceramic': {
+      // Light grey, matt, with the fine speckle of a glazed body and a wider joint than porcelain.
+      tiles(ctx, spec, SMALL_TILE, '#d8dad6', 0.016, rand);
+      for (let i = 0; i < 2600; i++) {
+        ctx.fillStyle = rand() < 0.5 ? 'rgba(90,96,96,0.07)' : 'rgba(255,255,255,0.08)';
+        const r = 0.6 + rand() * 1.2;
+        ctx.fillRect(rand() * w, rand() * h, r, r);
       }
-      ctx.fillStyle = 'rgba(88,58,30,0.16)';
-      rect(run0, a, run1 - run0, 1 / s);
+      groutLines(ctx, w, h, SMALL_TILE * pxPerMm, 'rgba(140,146,142,0.7)', 3 * pxPerMm);
+      break;
     }
-    return;
-  }
-  const spec = {
-    porcelain: { base: '#e8e3d8', grid: 600, line: 'rgba(84,72,58,0.11)', vary: 0.014 },
-    tile: { base: '#dcdfdc', grid: 300, line: 'rgba(52,62,66,0.15)', vary: 0.018 },
-    cement: { base: '#d0ccc4', grid: 0, line: '', vary: 0 }
-  }[finish];
-  ctx.fillStyle = spec.base;
-  ctx.fillRect(px(x0), px(y0), px(x1 - x0), px(y1 - y0));
-  if (!spec.grid) {
-    // Screed has no joints, only a faint trowelled cloud.
-    for (let i = 0; i < ((x1 - x0) * (y1 - y0)) / 90000; i++) {
-      ctx.fillStyle = rand() < 0.5 ? 'rgba(90,84,76,0.035)' : 'rgba(255,252,245,0.05)';
-      const r = 60 + rand() * 220;
-      ctx.beginPath();
-      ctx.arc(px(x0 + rand() * (x1 - x0)), px(y0 + rand() * (y1 - y0)), px(r), 0, Math.PI * 2);
-      ctx.fill();
+    case 'planks': {
+      // Pale natural oak. Each board a shade of its own, long streaks of grain, a fine bevel at every joint.
+      const rowPx = h / PLANK_STAGGER.length;
+      const lenPx = w / PLANK_RUN;
+      /** Draws across the repeat's side edge as well, so a board that runs off one side comes back on the other. */
+      const across = (x: number, fn: (x: number) => void) => {
+        fn(x);
+        fn(x - w);
+      };
+      PLANK_STAGGER.forEach((s, row) => {
+        const y = row * rowPx;
+        for (let b = 0; b < PLANK_RUN; b++) {
+          const x0 = (s + b) * lenPx;
+          const k = 0.94 + rand() * 0.1;
+          const warm = (rand() - 0.5) * 6;
+          const grain = Array.from({ length: 14 }, () => ({
+            dark: rand() < 0.55,
+            a: 0.025 + rand() * 0.035,
+            y: 2 + rand() * (rowPx - 4),
+            x: rand() * lenPx * 0.3,
+            len: lenPx * (0.35 + rand() * 0.6),
+            t: 0.6 + rand() * 1.6
+          }));
+          const knot = rand() < 0.5 ? { x: rand() * lenPx, y: rowPx * (0.3 + rand() * 0.4), rx: 10 + rand() * 12, ry: 2 + rand() * 2 } : null;
+          across(x0, (x) => {
+            ctx.fillStyle = rgb('#dacbb4', k, warm);
+            ctx.fillRect(x, y, lenPx, rowPx);
+            for (const g of grain) {
+              ctx.fillStyle = g.dark ? `rgba(110,78,44,${g.a})` : `rgba(255,244,226,${g.a + 0.01})`;
+              ctx.fillRect(x + g.x, y + g.y, Math.min(g.len, lenPx - g.x), g.t);
+            }
+            if (knot) {
+              ctx.fillStyle = 'rgba(100,70,40,0.06)';
+              ctx.beginPath();
+              ctx.ellipse(x + knot.x, y + knot.y, knot.rx, knot.ry, 0, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            // The end joint.
+            ctx.fillStyle = 'rgba(80,56,32,0.24)';
+            ctx.fillRect(x - 0.5, y, 1, rowPx);
+          });
+        }
+      });
+      // The long joints, darker on one side where the bevel faces away from the light; the repeat's top and bottom edges meet as one joint.
+      for (let row = 0; row <= PLANK_STAGGER.length; row++) {
+        const y = row * rowPx;
+        ctx.fillStyle = 'rgba(80,56,32,0.2)';
+        ctx.fillRect(0, y - 0.5, w, 1);
+        ctx.fillStyle = 'rgba(255,246,230,0.12)';
+        ctx.fillRect(0, y + 0.5, w, 1);
+      }
+      break;
     }
-    return;
-  }
-  for (let y = y0; y < y1; y += spec.grid) {
-    for (let x = x0; x < x1; x += spec.grid) {
-      ctx.fillStyle = shade(spec.base, 1 - spec.vary + rand() * spec.vary * 2);
-      ctx.fillRect(px(x), px(y), px(spec.grid) + 1, px(spec.grid) + 1);
+    case 'screed': {
+      ctx.fillStyle = '#cfcbc3';
+      ctx.fillRect(0, 0, w, h);
+      clouds(ctx, w, h, rand, 120, [20, 90], 0.05, '90,84,76', '255,252,245');
+      break;
     }
   }
-  ctx.fillStyle = spec.line;
-  for (let x = x0; x < x1; x += spec.grid) ctx.fillRect(px(x), px(y0), 1, px(y1 - y0));
-  for (let y = y0; y < y1; y += spec.grid) ctx.fillRect(px(x0), px(y), px(x1 - x0), 1);
+  return canvas;
+}
+
+const painted = new Map<FloorLook, HTMLCanvasElement>();
+
+/** One seamless repeat of a look, painted once per page and shared by every flat that uses it. */
+export function lookCanvas(look: FloorLook): HTMLCanvasElement {
+  // The kitchen's tile is the porcelain's, tinted by its material.
+  const key = look === 'kitchen' ? 'porcelain' : look;
+  let c = painted.get(key);
+  if (!c) {
+    c = paint(key);
+    painted.set(key, c);
+  }
+  return c;
+}
+
+export interface FloorBake {
+  /**
+   * Contact shading, applied to sky light only, never to sunlight: red where
+   * walls meet the floor, green where furniture does, so the furniture's can
+   * come and go with the furniture. White is open floor.
+   */
+  ao: HTMLCanvasElement;
+  /** Plan-space rectangle the canvas covers, mm. */
+  minX: number;
+  minY: number;
+  sizeX: number;
+  sizeY: number;
 }
 
 function footprint(it: Item): [number, number] {
@@ -195,42 +364,17 @@ function stampItems(plan: Plan, m: Mask): void {
 }
 
 /**
- * Paints the whole floor into one image, each room in its finish, plus a
- * second grey image of soft shading where walls and furniture meet the
- * floor. That shading is what makes the model read as an object with
- * weight, and it costs nothing to draw.
+ * Soft shading where walls and furniture meet the floor, in one small grey
+ * image over the whole plan. That shading is what makes the model read as an
+ * object with weight, and it costs nothing to draw.
  */
-export function bakeFloor(plan: Plan, maxSize = 2048): FloorBake {
+export function bakeFloor(plan: Plan): FloorBake {
   const b = boundsOf(plan);
   const pad = 400;
   const minX = b.minX - pad;
   const minY = b.minY - pad;
   const sizeX = b.maxX - b.minX + pad * 2;
   const sizeY = b.maxY - b.minY + pad * 2;
-  const s = Math.min(maxSize / sizeX, maxSize / sizeY);
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(sizeX * s);
-  canvas.height = Math.round(sizeY * s);
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#e8e3d8';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.translate(-minX * s, -minY * s);
-
-  plan.slabs.forEach((slab, i) => {
-    const [x0, y0, x1, y1] = slab.rect;
-    paintFinish(ctx, slab.finish, x0 - 100, y0 - 100, x1 + 100, y1 + 100, s, 900 + i);
-  });
-  plan.rooms.forEach((room, i) => {
-    const xs = room.poly.map((p) => p[0]);
-    const ys = room.poly.map((p) => p[1]);
-    ctx.save();
-    ctx.beginPath();
-    room.poly.forEach(([x, y], j) => (j ? ctx.lineTo(x * s, y * s) : ctx.moveTo(x * s, y * s)));
-    ctx.closePath();
-    ctx.clip();
-    paintFinish(ctx, room.finish, Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys), s, 17 + i * 31);
-    ctx.restore();
-  });
 
   // Two scales of contact shading: a tight line where things touch, and a wide soft dimming.
   const k = 0.05;
@@ -256,7 +400,7 @@ export function bakeFloor(plan: Plan, maxSize = 2048): FloorBake {
   }
   actx.putImageData(img, 0, 0);
 
-  return { canvas, ao, minX, minY, sizeX, sizeY };
+  return { ao, minX, minY, sizeX, sizeY };
 }
 
 /**

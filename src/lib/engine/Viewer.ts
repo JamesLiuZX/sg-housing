@@ -10,14 +10,16 @@ import { Settle, type Quality, type SampleLights } from './accumulate';
 import { buildFlat, type Built, type RoomAnchor } from './build';
 import { BOUNCE_SCALE } from './field';
 import type { GroundKind } from './ground';
-import { PAL, col, cutTop, installToneMapping, makeUniforms, type Uniforms } from './materials';
+import { PAL, STUB, col, cutTop, installToneMapping, makeUniforms, type Uniforms } from './materials';
 import { Nav, type P2 } from './nav';
 import { Outdoors } from './outdoors';
 import { placeSite, type Unit } from './placement';
+import { FloorMirror } from './reflection';
 import { GROUND, PLATE, PLATE_INSIDE, STAGE_HAZE, STOREY, buildSite, floorY, litAt, storeyAt, type BlockSite, type SiteModel } from './site';
 import { skyStops } from './sky';
 import { litFaces } from './sunlit';
 import { Tweens, clamp, ease, lerp, smooth } from './tween';
+import { walkLens } from './walkLens';
 
 export type { BlockSite } from './site';
 export type { Unit } from './placement';
@@ -57,7 +59,10 @@ export interface Hooks {
 
 const DEG = Math.PI / 180;
 const UP = new THREE.Vector3(0, 1, 0);
-const EYE = 1.55;
+/** Eye height walking, metres: where a photographer holds the camera for a room. */
+const EYE = 1.5;
+/** A tilt smaller than this left at the end of a look round is taken as unmeant, and the view levels itself, radians. */
+const LEVEL_SNAP = 7 * (Math.PI / 180);
 const BASE = 0.14;
 const DOLL_FOV = 30;
 const FACE_YAW = { N: 0, W: Math.PI / 2, S: Math.PI, E: -Math.PI / 2 } as const;
@@ -74,6 +79,8 @@ const SOFT_STEP = 0.016;
 const LETTER_OUT = 1.0;
 /** Length of the opening sequence, seconds. */
 const INTRO_TIME = 3.4;
+/** How much of the free space between the insets the cut-away fills, across or up whichever is tighter. */
+const FILL = 0.95;
 /** Length of the push from the block into the flat, seconds. */
 const PUSH_TIME = 3.6;
 /** Shadow-filter step on the site, metres: a soft model's shadow, not a crisp one. */
@@ -172,6 +179,9 @@ interface IntroPlan {
   pad0: number;
   padX0: number;
   bottom: number;
+  /** The orbit's centre at the start and at the end, where the finished model is framed. */
+  t0: THREE.Vector3;
+  t1: THREE.Vector3;
 }
 
 /** Sun colour by altitude: warm white high up, amber low down, red at the horizon. Degrees, sRGB. */
@@ -184,6 +194,16 @@ const SUN_STOPS: [number, number][] = [
   [45, 0xffe8cc],
   [70, 0xfff1e0]
 ];
+
+/** Daylight as it comes in at a window: near white, a touch cool. */
+const DAYLIGHT = new THREE.Color(0xf4f5f6);
+/** Lamplight seen across the model, and from inside a room under it. */
+const LAMP_COLOUR = new THREE.Color(0xffc98c);
+const LAMP_INSIDE = new THREE.Color(0xffdcb6);
+/** Exposure under the ceiling, against 1 for the model on its table. */
+const INSIDE_EXPOSURE = 1.45;
+/** How much brighter than its page colours the daytime sky is through a window, less one. */
+const SKY_INSIDE = 1.6;
 
 /** Fill from the side the model is first seen from, so faces at right angles read apart in the shade. */
 const FILL_DIR = new THREE.Vector3(Math.sin(25 * DEG) * Math.cos(50 * DEG), Math.sin(50 * DEG), Math.cos(25 * DEG) * Math.cos(50 * DEG));
@@ -303,6 +323,8 @@ export class Viewer {
   private padX = 0;
   /** Screen taken by interface at the top, CSS pixels: a phone's header. */
   private padTop = 0;
+  /** Walking, how far the optical axis sits above the middle of the frame, as a share of its height: the lens's shift (walkLens). */
+  private lensLift = 0;
   private flying = false;
   private introRunning = false;
   private dirty = true;
@@ -313,6 +335,8 @@ export class Viewer {
   private disposed = false;
 
   private sun: Sun = { azimuth: 0, altitude: 1 };
+  /** The sky's and the fill's light on the model as a model on a table, before insideLight turns them to a room's. */
+  private studio = { sky: new THREE.Color(), ground: new THREE.Color(), fill: 0.8, day: 1, lamps: 0 };
   private bearing: number;
   private sunGain = 0;
   private furnished = true;
@@ -374,6 +398,8 @@ export class Viewer {
   private sampleLights: SampleLights = { sun: new THREE.Vector3(), dome: new THREE.Vector3() };
   /** Draw calls and triangles of the last pass over the scene, shadow pass excepted. */
   private drawn = { calls: 0, triangles: 0 };
+  /** The floor's reflection, drawn before each fast frame while walking. */
+  private mirror: FloorMirror;
   private dprQuery: MediaQueryList | null = null;
 
   constructor(canvas: HTMLCanvasElement, plan: Plan, hooks: Hooks = {}) {
@@ -397,10 +423,12 @@ export class Viewer {
 
     this.u = makeUniforms(plan.walls.length, plan.height / 1000);
     this.cutWant = new Float32Array(plan.walls.length);
-    this.built = buildFlat(plan, this.u, this.renderer.capabilities.getMaxAnisotropy());
+    this.mirror = new FloorMirror(this.renderer);
+    this.built = buildFlat(plan, this.u, this.renderer.capabilities.getMaxAnisotropy(), this.mirror.uniforms);
     this.anchors = this.built.anchors;
     this.scene.add(this.built.root);
-    this.nav = new Nav(plan, this.built.toWorld);
+    // The plan as built, so the fittings derived for it stand in the way as listed furniture does.
+    this.nav = new Nav(this.built.plan, this.built.toWorld);
 
     this.domeR = this.domeFor(this.built);
     this.target.set(0, this.built.height * 0.3, 0);
@@ -563,9 +591,9 @@ export class Viewer {
     return { theta: this.portrait ? Math.PI / 2 - 0.42 : 0.6, phi: 0.93 };
   }
 
-  /** Distance at which the whole model fits the part of the screen not covered by controls. */
-  private fit(theta: number, phi: number, margin = 0.86): number {
-    return this.framing(theta, phi, this.boxCorners(), this.target, false, margin).d;
+  /** Distance at which the whole model, as drawn from these angles, fits the part of the screen not covered by controls. */
+  private fit(theta: number, phi: number, margin = FILL): number {
+    return this.framing(theta, phi, this.hull(theta, phi), this.target, false, margin).d;
   }
 
   private boxCorners(): THREE.Vector3[] {
@@ -576,12 +604,56 @@ export class Viewer {
   }
 
   /**
+   * What bounds the flat as it is drawn for a camera at these angles: each
+   * wall's four corners at the floor's underside and at the height it stands,
+   * a wall the view cuts down at its stub, and the slabs round it. Tighter than
+   * the flat's box, since the near walls are cut and the box's top corners on
+   * that side are empty air.
+   */
+  private hull(theta: number, phi: number): THREE.Vector3[] {
+    const cx = Math.sin(theta);
+    const cz = Math.cos(theta);
+    const steep = Math.sin(phi);
+    const H = this.built.height;
+    const out: THREE.Vector3[] = [];
+    const toWorld = this.built.toWorld;
+    this.current.walls.forEach((w, i) => {
+      const top = this.cutWanted(i, cx, cz, steep, false) ? STUB : (w.h ?? this.current.height) / 1000;
+      const f = frameOf(w);
+      const hx = (f.nx * w.t) / 2;
+      const hy = (f.ny * w.t) / 2;
+      for (const [x, y] of [
+        [w.a[0] + hx, w.a[1] + hy],
+        [w.a[0] - hx, w.a[1] - hy],
+        [w.b[0] + hx, w.b[1] + hy],
+        [w.b[0] - hx, w.b[1] - hy]
+      ]) {
+        const [wx, wz] = toWorld(x, y);
+        out.push(new THREE.Vector3(wx, -BASE, wz), new THREE.Vector3(wx, Math.min(top, H), wz));
+      }
+    });
+    for (const s of this.current.slabs) {
+      for (const [x, y] of [
+        [s.rect[0], s.rect[1]],
+        [s.rect[2], s.rect[1]],
+        [s.rect[2], s.rect[3]],
+        [s.rect[0], s.rect[3]]
+      ]) {
+        const [wx, wz] = toWorld(x, y);
+        out.push(new THREE.Vector3(wx, -BASE, wz));
+      }
+    }
+    return out;
+  }
+
+  /**
    * The camera distance at which points fit the free part of the screen, seen
    * from these angles about `base`. With `slide`, the target may also move up
    * the screen, so something tall such as the sun's dome is centred instead of
-   * leaving the bottom of the view empty.
+   * leaving the bottom of the view empty; with `slideX` across it too, so a
+   * shape that is not symmetric about `base` fills the width.
    */
-  private framing(theta: number, phi: number, pts: THREE.Vector3[], base: THREE.Vector3, slide: boolean, margin = 0.86): { d: number; target: THREE.Vector3 } {
+  private framing(theta: number, phi: number, pts: THREE.Vector3[], base: THREE.Vector3, slide: boolean, margin = 0.86, slideX = false): { d: number; target: THREE.Vector3 } {
     const toCam = new THREE.Vector3().setFromSphericalCoords(1, Math.max(phi, 0.0006), theta);
     const fwd = toCam.clone().negate();
     const right = new THREE.Vector3(Math.cos(theta), 0, -Math.sin(theta));
@@ -591,11 +663,28 @@ export class Viewer {
     const tanV = ((t * (this.h - this.pad - this.padTop)) / tall) * margin;
     const tanH = ((t * (this.w - this.padX)) / tall) * margin;
     const c = new THREE.Vector3();
-    const xs = pts.map((p) => Math.abs(c.copy(p).sub(base).dot(right)));
+    const xs = pts.map((p) => c.copy(p).sub(base).dot(right));
     const ys = pts.map((p) => c.copy(p).sub(base).dot(up));
     const zs = pts.map((p) => c.copy(p).sub(base).dot(fwd));
-    let across = 0;
-    for (let i = 0; i < pts.length; i++) across = Math.max(across, xs[i] / tanH - zs[i]);
+    const wide = (shift: number) => {
+      let d = 0;
+      for (let i = 0; i < pts.length; i++) d = Math.max(d, Math.abs(xs[i] - shift) / tanH - zs[i]);
+      return d;
+    };
+    // The shift across that needs the least distance; like the lift below, the need is convex in it.
+    let shift = 0;
+    if (slideX) {
+      let lo = Math.min(...xs);
+      let hi = Math.max(...xs);
+      for (let k = 0; k < 40; k++) {
+        const a = lo + (hi - lo) / 3;
+        const b = hi - (hi - lo) / 3;
+        if (wide(a) < wide(b)) hi = b;
+        else lo = a;
+      }
+      shift = (lo + hi) / 2;
+    }
+    const across = wide(shift);
     const upright = (lift: number) => {
       let d = 0;
       for (let i = 0; i < pts.length; i++) d = Math.max(d, Math.abs(ys[i] - lift) / tanV - zs[i]);
@@ -615,7 +704,7 @@ export class Viewer {
       }
       lift = (lo + hi) / 2;
     }
-    return { d: Math.max(across, upright(lift)), target: base.clone().addScaledVector(up, lift) };
+    return { d: Math.max(across, upright(lift)), target: base.clone().addScaledVector(up, lift).addScaledVector(right, shift) };
   }
 
   /** Everything the sun lens draws, in world space: the ring and its letters on the table, the day's arc, and the sun. */
@@ -673,18 +762,22 @@ export class Viewer {
    * insets, so its centre falls in the middle of the free space between them.
    */
   private get virtualH(): number {
-    return this.h + Math.abs(this.pad - this.padTop);
+    return this.h + 2 * Math.abs(this.axisLift);
+  }
+
+  /** How far the optical axis sits above the middle of the canvas, pixels: half the difference of the insets, plus the walk lens's shift. */
+  private get axisLift(): number {
+    return (this.pad - this.padTop) / 2 + this.lensLift * this.h;
   }
 
   private applyView(): void {
-    const pad = this.pad;
     const padX = this.padX;
-    const top = this.padTop;
-    if (pad > 0.5 || padX > 0.5 || top > 0.5) {
+    const lift = this.axisLift;
+    if (Math.abs(lift) > 0.25 || padX > 0.5) {
       const tall = this.virtualH;
       this.camera.aspect = (this.w + padX) / tall;
-      // The window sits low in the taller image for a bottom inset, high in it for a top one.
-      this.camera.setViewOffset(this.w + padX, tall, 0, Math.max(0, pad - top), this.w, this.h);
+      // The window sits low in the taller image when the axis is to be above its middle, high in it when below.
+      this.camera.setViewOffset(this.w + padX, tall, 0, Math.max(0, 2 * lift), this.w, this.h);
     } else {
       this.camera.clearViewOffset();
       this.camera.aspect = this.w / this.h;
@@ -738,13 +831,15 @@ export class Viewer {
     }
     this.watchDpr();
     this.renderer.setSize(this.w, this.h, false);
+    if (this.mode === 'walk' && !this.flying) {
+      const lens = walkLens(this.w, this.h);
+      this.camera.fov = lens.fov;
+      this.lensLift = lens.lift;
+    }
     this.applyView();
     if (this.mode === 'plan') {
       const a = this.planAngles();
       this.setOrbit(a.theta, a.phi, this.fit(a.theta, a.phi, 0.8));
-    } else if (this.mode === 'walk') {
-      this.camera.fov = this.walkFov();
-      this.camera.updateProjectionMatrix();
     } else if (this.mode === 'block') {
       if (!this.flying) this.blockControls();
     } else {
@@ -779,10 +874,10 @@ export class Viewer {
     const padX0 = this.padX;
     this.pad = bottom;
     this.padX = 0;
-    const d1 = this.fit(to.theta, to.phi);
+    const f = this.lensFraming(to.theta, to.phi);
     this.pad = pad0;
     this.padX = padX0;
-    return { from, to, d0: this.camera.position.distanceTo(this.target), d1, pad0, padX0, bottom };
+    return { from, to, d0: this.camera.position.distanceTo(this.target), d1: f.d, pad0, padX0, bottom, t0: this.target.clone(), t1: f.target };
   }
 
   /**
@@ -799,6 +894,7 @@ export class Viewer {
     this.pad = lerp(p.pad0, p.bottom, k);
     this.padX = lerp(p.padX0, 0, k);
     this.applyView();
+    this.target.lerpVectors(p.t0, p.t1, k);
     this.setOrbit(lerp(p.from.theta, p.to.theta, k), lerp(p.from.phi, p.to.phi, k), lerp(p.d0, p.d1, k));
     this.u.uReveal.value = seg(0.6, 1.9, ease.inOut);
     if (this.furnished) this.u.uPop.value = seg(1.5, 1.6);
@@ -820,6 +916,7 @@ export class Viewer {
     this.mode = 'doll';
     this.introRunning = false;
     this.setLimits(p.d1);
+    this.controls.target.copy(this.target);
     this.controls.enabled = true;
     this.controls.update();
     this.orbitLive = true;
@@ -876,14 +973,16 @@ export class Viewer {
     this.padX = 0;
     this.applyView();
     const to = this.dollAngles();
-    const d = this.fit(to.theta, to.phi);
-    this.setOrbit(to.theta, to.phi, d);
+    const f = this.lensFraming(to.theta, to.phi);
+    this.target.copy(f.target);
+    this.setOrbit(to.theta, to.phi, f.d);
     this.stepCuts(0, to);
     (this.built.caps.material as THREE.Material).transparent = false;
     (this.built.caps.material as THREE.Material).needsUpdate = true;
     this.mode = 'doll';
     this.scrub = null;
-    this.setLimits(d);
+    this.setLimits(f.d);
+    this.controls.target.copy(this.target);
     this.controls.enabled = true;
     this.controls.update();
     this.orbitLive = true;
@@ -920,12 +1019,16 @@ export class Viewer {
     this.dirty = true;
   }
 
-  /** The orbit distance and target that frame what the current lens shows, from these angles. */
+  /**
+   * The orbit distance and target that frame what the current lens shows,
+   * from these angles: the flat as drawn, filling the free space between the
+   * interface's insets, centred in it both ways.
+   */
   private lensFraming(theta: number, phi: number): { d: number; target: THREE.Vector3 } {
     const home = new THREE.Vector3(0, this.built.height * 0.3, 0);
     // The sun lens frames its whole dome, so the north letter and the sun stay on screen on a phone.
-    if (this.lens === 'sun') return this.framing(theta, phi, [...this.boxCorners(), ...this.domePoints()], home, true);
-    return this.framing(theta, phi, this.boxCorners(), home, false);
+    if (this.lens === 'sun') return this.framing(theta, phi, [...this.hull(theta, phi), ...this.domePoints()], home, true, 0.9, true);
+    return this.framing(theta, phi, this.hull(theta, phi), home, true, FILL, true);
   }
 
   /**
@@ -1128,6 +1231,7 @@ export class Viewer {
     const gold = 1 - smooth(4 * DEG, 32 * DEG, altitude);
     const g = this.sunGain;
 
+    this.u.uSunDir.value.copy(dir);
     // Low sun crosses more air, so it is weaker as well as warmer.
     const up = smooth(-1 * DEG, 12 * DEG, altitude);
     this.sunLight.intensity = SUN * up * (0.7 + 0.3 * smooth(8 * DEG, 45 * DEG, altitude)) * g;
@@ -1139,17 +1243,20 @@ export class Viewer {
     const warm = Math.pow(gold, 1.4);
     const sky = col(0xe8eef6).clone().lerp(col(0xeedfd3), warm);
     const ground = col(0xf2e8d8).clone().lerp(col(0xecd9c6), warm);
-    this.hemi.color.copy(col(0x26304c)).lerp(sky, day);
-    this.hemi.groundColor.copy(col(0x10131c)).lerp(ground, day);
+    const studio = this.studio;
+    studio.sky.copy(col(0x26304c)).lerp(sky, day);
+    studio.ground.copy(col(0x10131c)).lerp(ground, day);
+    studio.fill = lerp(0.35, 0.8, day);
+    studio.day = day;
     this.hemi.intensity = lerp(1.1, 2.3, day) * (1 - 0.2 * warm);
     this.fill.color.copy(col(0x9fb0d4)).lerp(col(0xf2f5fb).clone().lerp(col(0xf6dcc4), warm), day);
-    this.fill.intensity = lerp(0.35, 0.8, day);
 
     // Lights come on as the sun goes down, a little before it is dark.
     const lamps = (1 - smooth(0.2, 0.85, day)) * g;
     this.lampsK = lamps;
+    studio.lamps = lamps;
     this.inkGhost();
-    this.u.uLamp.value.copy(col(0xffc98c)).multiplyScalar(LAMP * lamps);
+    this.insideLight();
     (this.built.lamps.material as THREE.MeshLambertMaterial).emissiveIntensity = 2.6 * lamps;
     // The bounce only depends on where the sun is, and the opening calls this every frame.
     if (dir.distanceToSquared(this.bounceDir) > 1e-8) {
@@ -1202,6 +1309,28 @@ export class Viewer {
     this.hooks.atmosphere?.(day, gold);
     this.shadowDirty = true;
     this.dirty = true;
+  }
+
+  /**
+   * Under the ceiling the model's studio light gives way to the room's own.
+   * The fill, which shines through walls, goes out; the sky's light turns
+   * from the cool-above, warm-below of a model on a table to the near-white
+   * daylight that comes in at the windows, which the light field then shapes
+   * by where the windows are (materials.ts). Called as a walk lands or leaves.
+   */
+  private insideLight(): void {
+    const k = this.u.uInside.value;
+    const s = this.studio;
+    this.fill.intensity = s.fill * (1 - k);
+    this.hemi.color.copy(s.sky).lerp(DAYLIGHT, k * s.day);
+    this.hemi.groundColor.copy(s.ground).lerp(DAYLIGHT, k * s.day);
+    // Lamplight: amber seen across the model at night, the warm white of a home's lights from inside it.
+    this.u.uLamp.value.copy(LAMP_COLOUR).lerp(LAMP_INSIDE, k).multiplyScalar(LAMP * s.lamps * (1 + 0.25 * k));
+    // Exposed for the room, as a photographer exposes an interior: the walls read white and the sky burns bright.
+    // Only the room: the blocks outside keep their own exposure, so the view out stays legible.
+    this.u.uExpose.value = lerp(1, INSIDE_EXPOSURE, k);
+    this.outdoors.u.uBright.value = 1 + SKY_INSIDE * k * s.day;
+    this.built.glow.visible = k > 0.01 && s.day > 0.01;
   }
 
   /**
@@ -1264,11 +1393,6 @@ export class Viewer {
   }
 
   // ── Walking ───────────────────────────────────────────────────────────────
-
-  private walkFov(): number {
-    const wantH = 80 * DEG;
-    return clamp((2 * Math.atan(Math.tan(wantH / 2) / (this.w / this.h))) / DEG, 58, 96);
-  }
 
   private setShell(a: number): void {
     this.shellAlpha = a;
@@ -1421,7 +1545,8 @@ export class Viewer {
     } else {
       this.walk.yaw = FACE_YAW[this.plan.entry.face];
     }
-    this.walk.pitch = -0.04;
+    // Level: the lens's shift, not a tilt, keeps the floor in the frame.
+    this.walk.pitch = 0;
     this.walk.route = null;
 
     const p0 = this.camera.position.clone();
@@ -1431,7 +1556,8 @@ export class Viewer {
     const top0 = this.padTop;
     const p1 = new THREE.Vector3(spot.x, EYE, spot.z);
     const q1 = new THREE.Quaternion().setFromEuler(new THREE.Euler(this.walk.pitch, this.walk.yaw, 0, 'YXZ'));
-    const f1 = this.walkFov();
+    const lens = walkLens(this.w, this.h);
+    const f1 = lens.fov;
     this.camera.near = 0.06;
     if (opts.now) {
       // Inside, every wall stands; with no flight there is no time for the cut ones to rise.
@@ -1441,9 +1567,11 @@ export class Viewer {
       this.camera.fov = f1;
       this.pad = 0;
       this.padTop = 0;
+      this.lensLift = lens.lift;
       this.applyView();
       this.setShell(1);
       this.u.uInside.value = 1;
+      this.insideLight();
       this.syncWalkCamera();
       this.setOutside(1);
       return;
@@ -1459,10 +1587,12 @@ export class Viewer {
         // First person fills the screen: the interface floats over it.
         this.pad = lerp(pad0, 0, k);
         this.padTop = lerp(top0, 0, k);
+        this.lensLift = lerp(0, lens.lift, k);
         this.applyView();
         this.setShell(smooth(0.62, 0.97, k));
         // Under the ceiling the sky reaches a room only through its windows.
         this.u.uInside.value = smooth(0.5, 1, k);
+        this.insideLight();
       },
       { ease: ease.inOutQuart }
     );
@@ -1480,6 +1610,7 @@ export class Viewer {
     const p0 = this.camera.position.clone();
     const q0 = this.camera.quaternion.clone();
     const f0 = this.camera.fov;
+    const lift0 = this.lensLift;
     const probe = new THREE.PerspectiveCamera();
     probe.position.copy(saved.pos);
     probe.lookAt(saved.target);
@@ -1488,6 +1619,7 @@ export class Viewer {
     this.hooks.mode?.('doll');
     this.flying = true;
     this.tweens.kill('outside');
+    this.tweens.kill('level');
     const out0 = this.outsideK;
     await this.tweens.run(
       'camera',
@@ -1496,11 +1628,13 @@ export class Viewer {
         this.camera.position.lerpVectors(p0, saved.pos, k);
         this.camera.quaternion.slerpQuaternions(q0, q1, smooth(0, 0.85, k));
         this.camera.fov = lerp(f0, DOLL_FOV, k);
+        this.lensLift = lerp(lift0, 0, k);
         this.applyView();
         // The view out hazes over and the block steps away before the ceiling lifts off.
         this.setOutside(out0 * (1 - smooth(0, 0.12, k)));
         this.setShell(1 - smooth(0.1, 0.42, k));
         this.u.uInside.value = 1 - smooth(0.1, 0.5, k);
+        this.insideLight();
       },
       { ease: ease.inOutQuart }
     );
@@ -1565,12 +1699,12 @@ export class Viewer {
       wk.x = lerp(a.x, b.x, k);
       wk.z = lerp(a.z, b.z, k);
       if (!wk.looking && r.t < 0.92) {
-        // Turn gently toward where the route is heading.
+        // Turn gently toward where the route is heading, and come back to level on the way.
         const ahead = Math.atan2(-(b.x - a.x), -(b.z - a.z));
         let diff = ahead - wk.yaw;
         diff = Math.atan2(Math.sin(diff), Math.cos(diff));
         wk.yaw += diff * Math.min(1, dt * 2.4);
-        wk.pitch = lerp(wk.pitch, -0.04, Math.min(1, dt * 2));
+        wk.pitch = lerp(wk.pitch, 0, Math.min(1, dt * 2));
       }
       if (r.t >= 1) wk.route = null;
       this.syncWalkCamera();
@@ -1775,6 +1909,10 @@ export class Viewer {
     settled: boolean;
     quality: Quality;
     settleBytes: number;
+    /** The floor's mirror pass, walking: its draw calls and triangles (0 when it was not drawn) and the bytes its buffers hold. */
+    mirrorCalls: number;
+    mirrorTriangles: number;
+    mirrorBytes: number;
   } {
     const i = this.renderer.info;
     return {
@@ -1786,7 +1924,10 @@ export class Viewer {
       target: this.picture === 'full' ? this.settle.target : 0,
       settled: this.isSettled && !this.dirty,
       quality: this.picture,
-      settleBytes: this.settle.memory()
+      settleBytes: this.settle.memory(),
+      mirrorCalls: this.mirror.drawn.calls,
+      mirrorTriangles: this.mirror.drawn.triangles,
+      mirrorBytes: this.mirror.memory()
     };
   }
 
@@ -1838,9 +1979,9 @@ export class Viewer {
     this.u.uLamp.value.copy(u0.uLamp.value);
     this.u.uBounce.value.copy(u0.uBounce.value);
     this.cutWant = new Float32Array(plan.walls.length);
-    this.built = buildFlat(plan, this.u, this.renderer.capabilities.getMaxAnisotropy());
+    this.built = buildFlat(plan, this.u, this.renderer.capabilities.getMaxAnisotropy(), this.mirror.uniforms);
     this.anchors = this.built.anchors;
-    this.nav = new Nav(plan, this.built.toWorld);
+    this.nav = new Nav(this.built.plan, this.built.toWorld);
     this.scene.add(this.built.root);
     this.adoptFlat();
     if (this.mode !== 'plan') {
@@ -1876,10 +2017,12 @@ export class Viewer {
     if (this.mode !== 'walk' || !this.saved) return;
     this.tweens.kill('camera');
     this.tweens.kill('outside');
+    this.tweens.kill('level');
     this.setOutside(0);
     this.walk.route = null;
     this.walk.keys.clear();
     this.flying = false;
+    this.lensLift = 0;
     this.camera.position.copy(this.saved.pos);
     this.camera.fov = DOLL_FOV;
     this.camera.near = 0.5;
@@ -1889,6 +2032,7 @@ export class Viewer {
     this.camera.lookAt(this.target);
     this.setShell(0);
     this.u.uInside.value = 0;
+    this.insideLight();
     this.applyView();
     this.saved = null;
     this.mode = 'doll';
@@ -2406,9 +2550,11 @@ export class Viewer {
     if (!p || p.id !== e.pointerId) return;
     if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > 7) p.moved = true;
     if (this.mode === 'walk' && p.moved && !this.flying) {
-      const k = (this.camera.fov * DEG) / this.h;
-      this.walk.yaw += (e.clientX - p.lx) * k * 1.15;
-      this.walk.pitch = clamp(this.walk.pitch + (e.clientY - p.ly) * k * 1.15, -1.05, 1.05);
+      // The room follows the finger: one pixel is one pixel's angle at the middle of the lens.
+      const k = Math.tan((this.camera.fov * DEG) / 2) / (this.virtualH / 2);
+      this.tweens.kill('level');
+      this.walk.yaw += (e.clientX - p.lx) * k;
+      this.walk.pitch = clamp(this.walk.pitch + (e.clientY - p.ly) * k, -1.05, 1.05);
       this.walk.looking = true;
       this.syncWalkCamera();
     }
@@ -2426,7 +2572,34 @@ export class Viewer {
     this.ptr = null;
     // A finger lifted from a pinch is not a tap.
     if (!p.moved && !multi && performance.now() - p.t < 450) this.tap(e.clientX, e.clientY);
+    else if (this.mode === 'walk' && p.moved) this.levelOff();
   };
+
+  /**
+   * After a look round: a small tilt is almost never meant, and converging
+   * walls are the first thing that makes a room look wrong, so it eases back
+   * to level. A deliberate look up or down stays until the next walk.
+   */
+  private levelOff(): void {
+    const from = this.walk.pitch;
+    if (from === 0 || Math.abs(from) > LEVEL_SNAP) return;
+    // With reduced motion asked for, it is simply level again.
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      this.walk.pitch = 0;
+      this.syncWalkCamera();
+      return;
+    }
+    void this.tweens.run(
+      'level',
+      0.45,
+      (k) => {
+        if (this.mode !== 'walk') return;
+        this.walk.pitch = lerp(from, 0, k);
+        this.syncWalkCamera();
+      },
+      { ease: ease.out }
+    );
+  }
 
   private onKey = (e: KeyboardEvent): void => {
     if (this.mode !== 'walk') return;
@@ -2582,7 +2755,7 @@ export class Viewer {
         // The short way round.
         const turn = Math.atan2(Math.sin(want - from.yaw), Math.cos(want - from.yaw));
         this.walk.yaw = from.yaw + turn * k;
-        this.walk.pitch = lerp(from.pitch, -0.04, k);
+        this.walk.pitch = lerp(from.pitch, 0, k);
         this.syncWalkCamera();
       },
       { delay: route ? route.dur + 0.05 : 0 }
@@ -2636,21 +2809,9 @@ export class Viewer {
     }
     const active = !!orbit || this.mode === 'doll';
     const cut = this.u.uCut.value;
-    const lit = this.lens === 'sun' ? this.litNow() : null;
     let moved = false;
     this.built.cuts.forEach((w, i) => {
-      const on = this.cutWant[i] > 0.5;
-      let want = 0;
-      // Looking almost straight down, nothing needs cutting; a wall chosen in the rules lens stands up to be seen.
-      if (active && w.cuttable && steep > 0.3 && this.highlight?.wall !== i) {
-        const facing = w.nx * cx + w.nz * cz;
-        // Thresholds differ by state, so a wall seen at 45° does not flutter.
-        if (w.out !== 0) want = w.out * facing > (on ? 0.1 : 0.22) ? 1 : 0;
-        else want = Math.abs(facing) > (on ? 0.68 : 0.74) ? 1 : 0;
-        // In the Sun lens an inside wall stands when the face it turns to the camera has the sun on it:
-        // with the sun low, that is where all of its light lands.
-        if (want && lit && w.out === 0 && lit[i * 2 + (facing > 0 ? 0 : 1)]) want = 0;
-      }
+      const want = active ? this.cutWanted(i, cx, cz, steep, this.cutWant[i] > 0.5) : 0;
       this.cutWant[i] = want;
       const now = cut[i];
       if (now === want) return;
@@ -2659,6 +2820,26 @@ export class Viewer {
     });
     if (moved) this.fitHighlight();
     return moved;
+  }
+
+  /**
+   * Whether wall i is cut down for a camera looking from horizontal direction
+   * (cx, cz) toward the model, at steepness `steep` (1 looking straight down);
+   * `on` is whether it is cut now, since the thresholds differ by state so a
+   * wall seen at 45° does not flutter. 1 to cut, 0 to stand.
+   */
+  private cutWanted(i: number, cx: number, cz: number, steep: number, on: boolean): number {
+    const w = this.built.cuts[i];
+    // Looking almost straight down, nothing needs cutting; a wall chosen in the rules lens stands up to be seen.
+    if (!w.cuttable || steep <= 0.3 || this.highlight?.wall === i) return 0;
+    const facing = w.nx * cx + w.nz * cz;
+    let want = 0;
+    if (w.out !== 0) want = w.out * facing > (on ? 0.1 : 0.22) ? 1 : 0;
+    else want = Math.abs(facing) > (on ? 0.68 : 0.74) ? 1 : 0;
+    // In the Sun lens an inside wall stands when the face it turns to the camera has the sun on it:
+    // with the sun low, that is where all of its light lands.
+    if (want && this.lens === 'sun' && w.out === 0 && this.litNow()[i * 2 + (facing > 0 ? 0 : 1)]) want = 0;
+    return want;
   }
 
   // ── Loop ──────────────────────────────────────────────────────────────────
@@ -2692,14 +2873,32 @@ export class Viewer {
     this.hooks.frame?.();
   };
 
-  /** The fast picture: one pass, straight to the canvas. */
+  /** The fast picture: one pass, straight to the canvas; walking, the floor's mirror before it. */
   private drawFast(): void {
     if (this.shadowDirty) {
       this.renderer.shadowMap.needsUpdate = true;
       this.shadowDirty = false;
     }
+    this.drawMirror();
     this.renderer.render(this.scene, this.camera);
     this.noteDrawn();
+  }
+
+  /**
+   * The floor's reflection, under the ceiling only: it comes in as a walk
+   * lands and goes as the walk leaves. The site outside is left out of it, as
+   * is everything on or under the floor; the sky through the windows is in it.
+   */
+  private drawMirror(): void {
+    const on = this.u.uInside.value;
+    const u = this.mirror.uniforms;
+    u.uBlkMirrorOn.value = 0;
+    this.mirror.drawn.calls = this.mirror.drawn.triangles = 0;
+    if (on < 0.02) return;
+    const hide: THREE.Object3D[] = [...this.built.under, this.compass, this.ring];
+    if (this.site) hide.push(this.site.root);
+    if (this.highlight) hide.push(this.highlight.group);
+    if (this.mirror.render(this.renderer, this.scene, this.camera, hide)) u.uBlkMirrorOn.value = on;
   }
 
   private noteDrawn(): void {
@@ -2824,6 +3023,7 @@ export class Viewer {
   /** Every buffer comes back empty: the shadow maps and the picture are all drawn again. */
   private onContextRestored = (): void => {
     this.settle.restored();
+    this.mirror.restored();
     this.shadowDirty = this.siteShadowDirty = this.dirty = true;
   };
 
@@ -2853,6 +3053,7 @@ export class Viewer {
     this.built.dispose();
     this.outdoors.dispose();
     this.settle.dispose();
+    this.mirror.dispose();
     this.renderer.dispose();
     // Nothing more will be drawn; whoever waits for the picture to settle is let go.
     this.flushWaiters();
