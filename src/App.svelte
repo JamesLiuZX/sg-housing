@@ -507,6 +507,8 @@
         bind:bottom={blockBottom}
         bind:left={blockLeft}
         bind:top={blockTop}
+        {viewer}
+        {frames}
         onenter={() => void enter()}
         onback={backToSearch}
       />

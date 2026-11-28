@@ -1,8 +1,12 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
+  import type { Viewer } from '../engine/Viewer';
   import BlockOutline from './BlockOutline.svelte';
   import Disclosure from './Disclosure.svelte';
   import FlatChooser from './FlatChooser.svelte';
   import MapCredit from './MapCredit.svelte';
+  import { nearby } from './nearby.svelte';
+  import NearbyPins from './NearbyPins.svelte';
   import { facingWords, factsLine, roadName, storeyTag } from './place';
   import type { Session } from './session.svelte';
   import StoreyReadout from './StoreyReadout.svelte';
@@ -18,8 +22,9 @@
    * foot. The side the living room faces, tapped on the block (or on its
    * outline, top right). The flat type and the way in at the bottom, with the
    * sun, which arrives low in the west so the shadows say where it will fall.
-   * On the ground at the bottom left, the map's switch and what opens the
-   * block's records: every sale (Sales) and what is round it (Nearby).
+   * Under the block's facts, what opens its records: every sale (Sales) and
+   * what is round it (Nearby), which once opened also stands on the map as
+   * pins. On the ground at the bottom left, the map's switch and its credit.
    *
    * Nothing worth reading is read through the block. The words sit in bands
    * at the top and bottom (on a wide screen, the left and bottom), their
@@ -33,12 +38,17 @@
     bottom = $bindable(0),
     left = $bindable(0),
     top = $bindable(0),
+    viewer = null,
+    frames = null,
     onenter,
     onback
   }: {
     session: Session;
     wide: boolean;
     leaving: boolean;
+    /** For the pins of what is round the block: the model they stand on, and its rendered frames. */
+    viewer?: Viewer | null;
+    frames?: Set<() => void> | null;
     /** Height of the controls along the bottom, px. */
     bottom?: number;
     /** On a wide screen, where the words on the left end, px. */
@@ -63,6 +73,11 @@
   });
   /** Height of the switches and the map's credit on the ground, so the scale stops above them. */
   let groundH = $state(0);
+  // Another block forgets what was round the last one, and its pins.
+  $effect(() => {
+    const postal = session.block?.postal ?? null;
+    untrack(() => nearby.forget(postal));
+  });
 </script>
 
 {#snippet who(big: boolean)}
@@ -136,7 +151,11 @@
   </div>
 {/snippet}
 
-<div class="bs" class:wide class:leaving>
+<div class="bs" class:wide class:leaving style:--left="{left}px">
+  <!-- What is round the block, standing on the map: under every control, which it keeps clear of. -->
+  {#if viewer && frames}
+    <div class="around"><NearbyPins {viewer} {session} {frames} {top} bottom={bottom + 10 + groundH} left={wide ? left : 0} /></div>
+  {/if}
   {@render ground()}
   {#if wide}
     <section class="panel" bind:this={panel} bind:clientWidth={panelW} data-avoid>
@@ -205,6 +224,25 @@
   .leaving > .scale,
   .leaving > .map {
     transform: translateX(16px);
+  }
+  /* The pins take no touches: the block under them does. */
+  .bs > .around {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  /* On a wide screen the scene fades into the paper under the words on the left, as it does under the band on a phone. */
+  .bs.wide::before {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: calc(var(--left, 0px) + 120px);
+    background: linear-gradient(to right, rgb(var(--surface-rgb) / 0.84), rgb(var(--surface-rgb) / 0.7) 70%, rgb(var(--surface-rgb) / 0));
+    pointer-events: none;
+    transition: opacity 300ms var(--ease-in);
+  }
+  .bs.wide.leaving::before {
+    opacity: 0;
   }
 
   /* ── The band at the top of a phone: who the block is, and its outline ── */

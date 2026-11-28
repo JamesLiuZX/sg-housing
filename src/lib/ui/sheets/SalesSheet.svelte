@@ -7,6 +7,7 @@
     axisMoney,
     dollars,
     lastMonths,
+    leaseMonths,
     leaseOf,
     monthIndex,
     monthLong,
@@ -191,7 +192,9 @@
       <section class="spread" aria-label="Last 24 months">
         <h3>Last 24 months</h3>
         {#if recent}
-          <p class="range num">{dollars(recent.low)}<span class="to" aria-label="to"> – </span>{dollars(recent.high)}</p>
+          <p class="range num">
+            {#if recent.low === recent.high}{dollars(recent.low)}{:else}{dollars(recent.low)}<span class="to" aria-label="to"> – </span>{dollars(recent.high)}{/if}
+          </p>
           <p class="sub">
             {#if recent.count > 1}Median <span class="num">{dollars(recent.median)}</span>{' · '}{/if}{`${recent.count} ${kind} ${recent.count === 1 ? 'resale' : 'resales'}`}
           </p>
@@ -299,8 +302,8 @@
         <p class="left num">{yearsMonths(lease.left)} left</p>
         <p class="sub">
           {#if lease.end && lease.from}
-            The 99-year lease began in {lease.start} and ends in {monthLong(lease.end)}: HDB recorded {lease.from.remainingLease} left at the sale in
-            {monthLong(lease.from.month)}.
+            The 99-year lease began in {lease.start} and ends in {monthLong(lease.end)}: HDB recorded {yearsMonths(leaseMonths(lease.from.remainingLease) ?? 0)}
+            left at the sale in {monthLong(lease.from.month)}.
           {:else}
             The 99-year lease began in {lease.start}, so it ends in {lease.endYear}.
           {/if}

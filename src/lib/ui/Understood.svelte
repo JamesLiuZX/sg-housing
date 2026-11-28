@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import type { Address, AddressHit } from '../data';
+  import { demoHit, type Address, type AddressHit } from '../data';
   import { hitOf } from '../data/addresses';
   import { askingWords, flatWords, readFlat, readPrice, readStorey, type ListedFlat, type Listing, type Place, type Storey } from '../arrive/paste';
   import { roadName } from './place';
@@ -59,7 +59,10 @@
 
   /** Why there is no block to go to, and what to do. */
   const why = $derived.by(() => {
-    if (!whole) return 'The list of HDB blocks did not load, so only Blk 440A Clementi Ave 3, which comes with Blk, can be found. Type the block and street below.';
+    if (!whole) {
+      const demo = demoHit();
+      return `The list of HDB blocks did not load, so only Blk ${demo.blk} ${roadName(demo.road)}, which comes with Blk, can be found. Type the block and street below.`;
+    }
     const link = listing.link;
     if (link && !textual && link.portal === 'hdb') return 'The link holds a listing number, not the address. Type the block and street the listing shows, below.';
     if (link && !textual && !link.addressed) return 'The link does not say which block. Type the block and street the listing shows, below.';

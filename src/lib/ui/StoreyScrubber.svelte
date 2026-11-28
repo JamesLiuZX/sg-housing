@@ -83,7 +83,7 @@
 <div class="storeys" class:tag class:held>
   {#if tag && here && h > 0}
     <!-- The price of this height, beside the finger. Read out with the slider's value. -->
-    <p class="price" aria-hidden="true" style:transform="translateY({y(storey).toFixed(1)}px)" transition:fade={{ duration: ms(160) }}>
+    <p class="price" aria-hidden="true" data-avoid style:transform="translateY({y(storey).toFixed(1)}px)" transition:fade={{ duration: ms(160) }}>
       <span class="p num">{money(here.price)}</span>
       <span class="m num">{monthYear(here.month)}</span>
     </p>
