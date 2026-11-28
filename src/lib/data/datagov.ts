@@ -221,7 +221,7 @@ export function summariseResales(blk: string, street: string, records: Record<st
   let most = 0;
   for (const [year, n] of leases) if (n > most || (n === most && leaseStart !== null && year < leaseStart)) [leaseStart, most] = [year, n];
   const town = records.length ? text(records[0].town).toUpperCase() : '';
-  return { blk, street, town, total: Math.max(total, sales.length), recent: sales.slice(0, RECENT), layouts, leaseStart, source: RESALE_SOURCE };
+  return { blk, street, town, total: Math.max(total, sales.length), recent: sales.slice(0, RECENT), sales, layouts, leaseStart, source: RESALE_SOURCE };
 }
 
 const RESALE_FIELDS = 'month,town,flat_type,block,street_name,storey_range,floor_area_sqm,flat_model,lease_commence_date,remaining_lease,resale_price';
@@ -246,7 +246,8 @@ export function blockResales(blk: string, street: string, options: { signal?: Ab
   const b = hdbBlock(blk);
   const s = hdbStreet(street);
   if (!b || !s) return Promise.resolve({ status: 'not-found' });
-  const key = `resales:${b}|${s}`;
+  // "2": summaries cached before they carried every sale are not read back.
+  const key = `resales2:${b}|${s}`;
   const hit = fromCache<ResaleSummary>(key);
   if (hit) return Promise.resolve(hit);
 

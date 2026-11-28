@@ -7,10 +7,11 @@
 
   /**
    * A tag on the chosen wall itself, so there is no doubt which wall the
-   * sheet below is talking about: its length, in the colour of its verdict,
-   * on a short stem from the top of the wall.
+   * panel below is talking about: its length, in the colour of its verdict,
+   * on a short stem from the top of the wall. When the wall is taken down the
+   * tag goes down with it, to stand over its dashed outline on the floor.
    */
-  let { viewer, frames, wall }: { viewer: Viewer; frames: Set<() => void>; wall: Wall } = $props();
+  let { viewer, frames, wall, down = false }: { viewer: Viewer; frames: Set<() => void>; wall: Wall; down?: boolean } = $props();
 
   // The viewer is fixed for the life of the page.
   // svelte-ignore state_referenced_locally
@@ -20,8 +21,8 @@
 
   function place(): void {
     if (!el) return;
-    const h = (wall.h ?? viewer.plan.height) / 1000;
-    space.screen((wall.a[0] + wall.b[0]) / 2, (wall.a[1] + wall.b[1]) / 2, h, out);
+    // The wall's top as the engine draws it this frame, so the tag rides it down and back up.
+    space.screen((wall.a[0] + wall.b[0]) / 2, (wall.a[1] + wall.b[1]) / 2, viewer.wallHeight(wall.id), out);
     el.style.transform = `translate3d(${out.x.toFixed(1)}px, ${out.y.toFixed(1)}px, 0)`;
     el.toggleAttribute('data-off', !out.front);
   }
@@ -41,7 +42,7 @@
 
 <div class="pin" data-off bind:this={el} aria-hidden="true">
   {#key wall.id}
-    <div class="tag" data-tone={tone}>
+    <div class="tag" data-tone={tone} class:down>
       <span class="dot"></span><span class="num">{wallLength(wall)}</span>
     </div>
   {/key}
@@ -77,6 +78,7 @@
     box-shadow: 0 6px 16px -8px rgb(0 0 0 / 0.5);
     transform-origin: 50% 100%;
     animation: drop 460ms var(--spring) both;
+    transition: bottom 300ms var(--ease-out);
   }
   /* The stem, down to the top of the wall. */
   .tag::after {
@@ -95,6 +97,21 @@
     border-radius: 50%;
     background: var(--tone);
     box-shadow: 0 0 0 1.5px rgb(255 255 255 / 0.85);
+  }
+  /* Taken down: the stem is longer, standing clear of the outline, and the dot is the outline's dash. */
+  .tag.down {
+    bottom: 22px;
+  }
+  .tag.down::after {
+    height: 22px;
+  }
+  .tag.down .dot {
+    width: 11px;
+    height: 7px;
+    border-radius: 1px;
+    background: none;
+    box-shadow: none;
+    border: 1.5px dashed var(--surface);
   }
   [data-tone='no'] {
     --tone: var(--no);

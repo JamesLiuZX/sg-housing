@@ -1,3 +1,5 @@
+import { bearingDiff, facadeFacing } from '../data/facades';
+import type { Facade } from '../data/types';
 import type { Lens } from '../engine/Viewer';
 
 /**
@@ -120,6 +122,47 @@ function ids(value: string | null): string[] {
     if (out.length >= MOST_REMOVED) break;
   }
   return out;
+}
+
+// ── The side a link names ───────────────────────────────────────────────────
+
+/**
+ * How near two bearings are to count as "facing the same way" for a link. A
+ * link writes whole degrees, so the side it was made on reads back within
+ * half a degree of its own bearing.
+ */
+export const SAME_WAY = 1;
+
+/**
+ * The side of a block a link names: the side at `face` if it faces `bearing`,
+ * else whichever side faces `bearing` most nearly. A footprint with two
+ * parallel sides (an L block's arms, a courtyard) has two answers for one
+ * bearing, and `face` says which. A `face` that no longer faces that way
+ * (the footprints were rebuilt since the link was made) is ignored.
+ */
+export function sideOf(sides: Facade[], bearing: number, face?: number | null): Facade | null {
+  const named = face !== null && face !== undefined ? sides[face] : undefined;
+  if (named && bearingDiff(named.bearing, bearing) <= SAME_WAY) return named;
+  return facadeFacing(sides, bearing);
+}
+
+/**
+ * The same side of the same footprint. Lists of sides are worked out afresh
+ * in several places (the session, the engine's block), so a side is matched
+ * by where it is, not by which copy it is.
+ */
+function sameSide(a: Facade, b: Facade): boolean {
+  return a === b || (a.part === b.part && a.ring === b.ring && a.bearing === b.bearing && a.a[0] === b.a[0] && a.a[1] === b.a[1] && a.b[0] === b.b[0] && a.b[1] === b.b[1]);
+}
+
+/**
+ * What a link needs to name `side` among `sides`: its place in the list, or
+ * null when its bearing alone, rounded as a link rounds it, already finds it.
+ */
+export function faceOf(sides: Facade[], side: Facade): number | null {
+  const at = sides.findIndex((s) => sameSide(s, side));
+  if (at < 0) return null;
+  return facadeFacing(sides, Math.round(side.bearing) % 360) === sides[at] ? null : at;
 }
 
 // ── Telegram's start parameter ──────────────────────────────────────────────

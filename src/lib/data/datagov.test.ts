@@ -109,10 +109,27 @@ describe('summariseResales', () => {
     expect(s.town).toBe('CLEMENTI');
     expect(s.total).toBe(24);
     expect(s.recent[0]).toMatchObject({ floorArea: 69, price: 890000, storeyRange: '25 TO 27', leaseStart: 2018 });
+    expect(s.sales).toEqual(s.recent);
+  });
+
+  it('keeps every sale for the record, and the latest 30 for choosing a layout', () => {
+    const rows = Array.from({ length: 75 }, (_, i) => ({
+      ...SALES_440A[0],
+      month: `${2026 - Math.floor(i / 12)}-${String(12 - (i % 12)).padStart(2, '0')}`,
+      resale_price: String(500000 + i)
+    }));
+    // Shuffled, as an answer might come.
+    const s = summariseResales('440A', 'CLEMENTI AVE 3', [...rows].reverse(), 75);
+    expect(s.sales).toHaveLength(75);
+    expect(s.recent).toHaveLength(30);
+    expect(s.recent).toEqual(s.sales.slice(0, 30));
+    expect(s.sales[0].month).toBe('2026-12');
+    expect(s.sales[74].month).toBe('2020-10');
+    expect(s.sales.every((x, i) => i === 0 || s.sales[i - 1].month >= x.month)).toBe(true);
   });
 
   it('is empty, not missing, for a block nobody has resold', () => {
-    expect(summariseResales('101A', 'TENGAH DR', [])).toMatchObject({ total: 0, recent: [], layouts: [], leaseStart: null, town: '' });
+    expect(summariseResales('101A', 'TENGAH DR', [])).toMatchObject({ total: 0, recent: [], sales: [], layouts: [], leaseStart: null, town: '' });
   });
 });
 

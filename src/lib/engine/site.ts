@@ -44,8 +44,8 @@ const BOX = 3.2;
 const CORNER = Math.cos((32 * Math.PI) / 180);
 /** The chosen block's card: warm and bright, the subject. sRGB. */
 const CARD = 0xfff8ec;
-/** The neighbours' card: cooler and greyer, so they step back. */
-const CONTEXT = 0xe2e4e5;
+/** The neighbours' card: cooler and greyer, so they step back, and a shade under the page, so by day they never become it. */
+const CONTEXT = 0xd9dcde;
 /** The site plate, a shade under the page so a sunlit patch of it still reads as ground. */
 export const PLATE = 0xefece6;
 /**
@@ -54,8 +54,8 @@ export const PLATE = 0xefece6;
  * ground under white card blocks rather than as more paper.
  */
 export const PLATE_INSIDE = 0xcdc6b9;
-/** On the stage, haze starts and is full this many metres from the chosen block. */
-export const STAGE_HAZE: readonly [number, number] = [60, 260];
+/** On the stage, haze starts and is full this many metres from the chosen block: past the neighbours that frame it. */
+export const STAGE_HAZE: readonly [number, number] = [90, 340];
 /** The ground seen from inside runs at least this far, metres: past where the haze seen from inside is complete. */
 const FAR_GROUND = 4500;
 
@@ -367,8 +367,8 @@ vec3 blkC = blkMain ? uCard : uContext;
 vec3 blkCard = blkC;
 vec3 blkE = vec3(0.0);
 if (!blkMain && blkStage) {
-  blkDirect = 0.78;
-  blkSky = 1.22;
+  blkDirect = 0.84;
+  blkSky = 1.12;
 }
 if (blkKind < 0.5 || (blkKind > 3.5 && blkKind < 4.5)) {
   bool blkBlank = blkKind > 3.5;

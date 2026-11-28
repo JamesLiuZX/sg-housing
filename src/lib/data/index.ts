@@ -32,8 +32,23 @@ export {
   type DataGovConfig
 } from './datagov';
 export { lookupBlock } from './lookup';
+export { lookupAgent, readAgentQuery, registerLink, isCurrent, dateWords, configureCea, CEA_SOURCE, CEA_REGISTER, CEA_CHECK_ADVICE, type Salesperson, type AgentFound, type AgentQuery, type CeaConfig } from './cea';
 export { knownNeighbourHeights, lookupNeighbourHeights, type NeighbourLookupOptions } from './neighbours';
-export { lookupDemo, demoHit, isDemoHit, DEMO_POSTAL, DEMO_TAKEN, type DemoLookup } from './demo';
+export { lookupDemo, demoHit, isDemoHit, demoAround, DEMO_POSTAL, DEMO_TAKEN, type DemoLookup } from './demo';
+export {
+  loadAround,
+  placesNear,
+  bearingWords,
+  distanceWords,
+  configureAround,
+  SCHOOL_BANDS,
+  PIN_REACH,
+  type AroundFile,
+  type AroundSource,
+  type Nearby,
+  type Place,
+  type PlaceKind
+} from './around';
 export { hdbStreet, streetKey, hdbBlock } from './street';
 export { MAX_ZOOM, TILE_PX, bundledMap, coverSquare, frameToPixel, fromWorldPixel, loadTile, loadTiles, pixelToFrame, rangeBounds, rangeRect, rectBounds, tileAt, tileUrl, tilesIn, toWorldPixel, type BundledMap, type MapStyle, type PixelRect, type TileId, type TileImage, type TileRange } from './tiles';
 export { cacheClear as clearDataCache } from './cache';

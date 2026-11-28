@@ -1,16 +1,21 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import realPlaces from '../../../public/around/places.json?raw';
+import realAddresses from '../../../public/blocks/addresses.json?raw';
 import realManifest from '../../../public/blocks/manifest.json?raw';
 import realSector12 from '../../../public/blocks/12.json?raw';
+import demoAroundSource from './demo-around.ts?raw';
 import snapshotSource from './demo-snapshot.ts?raw';
+import { decodeAddresses, hitOf, type AddressFile } from './addresses';
+import { placesNear, type AroundFile } from './around';
 import { configureBlocks, loadBlock } from './blocks';
 import { HEIGHT_FIELDS } from './datagov';
-import { DEMO_POSTAL, DEMO_TAKEN, demoHit, isDemoHit, lookupDemo, snapshotHeights } from './demo';
+import { DEMO_POSTAL, DEMO_TAKEN, demoAround, demoHit, isDemoHit, lookupDemo, snapshotHeights } from './demo';
 import { facades } from './facades';
 import { mockFetch } from './fetch.fixture';
 import { knownNeighbourHeights } from './neighbours';
 import { isShard } from './shard';
 import { hdbStreet } from './street';
-import { SNAPSHOT_HEIGHTS, SNAPSHOT_SHARD } from './demo-snapshot';
+import { SNAPSHOT_ADDRESS, SNAPSHOT_HEIGHTS, SNAPSHOT_SHARD } from './demo-snapshot';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -19,9 +24,17 @@ describe('the bundled demo block', () => {
     const d = lookupDemo();
     const at = Date.parse(DEMO_TAKEN);
     expect(Number.isFinite(at)).toBe(true);
-    expect(d.hit).toMatchObject({ blk: '440A', road: 'CLEMENTI AVENUE 3', postal: DEMO_POSTAL });
+    expect(d.hit).toMatchObject({ blk: '440A', road: 'CLEMENTI AVE 3', building: '', postal: DEMO_POSTAL });
     expect([d.block.status, d.facts.status, d.resales.status]).toEqual(['ok', 'ok', 'ok']);
     expect([d.block.fetchedAt, d.facts.fetchedAt, d.resales.fetchedAt]).toEqual([at, at, at]);
+  });
+
+  it("is found as the search on the device finds it: the address list's own entry, decoded as the app decodes it", () => {
+    const list = decodeAddresses(JSON.parse(realAddresses) as AddressFile);
+    const entry = list?.find((a) => a.postal === DEMO_POSTAL);
+    expect(entry).toBeDefined();
+    expect(SNAPSHOT_ADDRESS).toEqual(entry);
+    expect(demoHit()).toEqual(hitOf(entry!));
   });
 
   it('carries the facts and resale summary the live services gave', () => {
@@ -66,12 +79,12 @@ describe('the bundled demo block', () => {
     expect(lookupDemo().facts.data.storeys).toBe(30);
   });
 
-  it('carries the height of every neighbour, as OneMap and data.gov.sg gave it', () => {
+  it('carries the height of every neighbour, as the address list and data.gov.sg gave it', () => {
     const { block } = lookupDemo();
     const heights = knownNeighbourHeights(block.data);
     expect(heights.missing).toEqual([]);
     expect(heights.found.map((h) => h.postal)).toEqual(block.data.neighbours.map((n) => n.postal));
-    // Nearest first, as HDB Property Information had them on 18 November 2026.
+    // Nearest first, as HDB Property Information had them on 18 and again on 28 November 2026.
     expect(heights.found.map((h) => `${h.blk} ${h.street}: ${h.storeys} ${h.kind}`)).toEqual([
       '440 CLEMENTI AVE 3: 3 carpark',
       '440B CLEMENTI AVE 3: 40 residential',
@@ -92,10 +105,22 @@ describe('the bundled demo block', () => {
     expect(snapshotHeights().get(DEMO_POSTAL)).toEqual({ postal: DEMO_POSTAL, blk: '440A', street: 'CLEMENTI AVE 3', storeys: 30, kind: 'residential' });
   });
 
-  it("names each neighbour's street as OneMap does, which HDB's spelling turns into Property Information's", () => {
+  it("names each neighbour's street as the address list does, which is Property Information's own spelling", () => {
     const { columns, rows } = SNAPSHOT_HEIGHTS;
     expect(columns).toEqual(['postal', 'road', ...HEIGHT_FIELDS]);
     for (const r of rows) expect(hdbStreet(r[columns.indexOf('road')]), r[0]).toBe(r[columns.indexOf('street')]);
+  });
+
+  it('knows what is round it with no network, the same as the whole places file says', () => {
+    const calls = mockFetch(() => Promise.reject(new TypeError('Failed to fetch')));
+    const whole = JSON.parse(realPlaces) as AroundFile;
+    const here = { lat: lookupDemo().block.data.lat, lng: lookupDemo().block.data.lng };
+    const bundled = placesNear(demoAround(), here);
+    expect(bundled).toEqual(placesNear(whole, here));
+    expect(bundled.stations[0]).toMatchObject({ name: 'Clementi', kind: 'mrt' });
+    expect(bundled.pins.length).toBeGreaterThanOrEqual(2);
+    expect(demoAroundSource.length).toBeLessThan(8_000);
+    expect(calls).toHaveLength(0);
   });
 
   it('stays a few kilobytes and a valid shard', () => {

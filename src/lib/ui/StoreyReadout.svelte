@@ -1,23 +1,28 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { ms } from './motion';
-  import { monthYear, saleWords, storeyTag } from './place';
+  import { monthYear, saleWords, storeyTag, typeWords } from './place';
+  import { onStorey, typeSales } from './sales';
   import type { Session } from './session.svelte';
 
   /**
    * The storey the scale is on, set large the way a lift panel shows it, and
-   * beside it the plain facts of the latest resale on that stretch of
-   * storeys. It sits at the foot of the scale, with the controls, so neither
-   * the number nor the facts are ever read through the block.
+   * beside it the plain facts of the latest resale of the chosen flat type on
+   * that stretch of storeys. It sits at the foot of the scale, with the
+   * controls, so neither the number nor the facts are ever read through the
+   * block. (On a phone the scale's thumb carries both; see StoreyScrubber.)
    */
   let { session }: { session: Session } = $props();
 
   const storey = $derived(session.storey);
-  const sale = $derived(session.sales[0] ? saleWords(session.sales[0]) : null);
-  const others = $derived(Math.max(0, session.sales.length - 1));
-  const since = $derived(session.sales.length > 1 ? monthYear(session.sales[session.sales.length - 1].month) : '');
+  const flatType = $derived(session.option?.flatType ?? null);
+  const sales = $derived(typeSales(session.resales, flatType).filter((s) => onStorey(s, storey)));
+  const sale = $derived(sales[0] ? saleWords(sales[0]) : null);
+  const others = $derived(Math.max(0, sales.length - 1));
+  const since = $derived(sales.length > 1 ? monthYear(sales[sales.length - 1].month) : '');
   /** Whether the records in hand reach back to 2017, the start of the dataset, so "none" means none. */
-  const complete = $derived(!!session.resales && session.resales.total <= session.resales.recent.length);
+  const complete = $derived(!!session.resales && session.resales.total <= (session.resales.sales ?? session.resales.recent).length);
+  const kind = $derived(flatType ? `${typeWords(flatType)} ` : '');
 
   /** Which way the storey last moved, so the new number arrives from the direction of travel, from the scale or the block alike. */
   let dir = $state(1);
@@ -41,7 +46,7 @@
       {#if others}<span class="also">{others} more on these storeys since {since}</span>{/if}
     </p>
   {:else if session.resales}
-    <p class="sale quiet">{complete ? 'No resales at this height since 2017' : 'No recent resales at this height'}</p>
+    <p class="sale quiet">{complete ? `No ${kind}resales at this height since 2017` : `No recent ${kind}resales at this height`}</p>
   {/if}
   <div class="storey">
     <p class="cap num" aria-hidden="true">Storey</p>

@@ -11,7 +11,8 @@
     "check": "tsc --noEmit",
     "test": "vitest run",
     "blocks": "node scripts/build-blocks.mjs",
-    "demo": "node scripts/build-demo.mjs"
+    "demo": "node scripts/build-demo.mjs",
+    "around": "node scripts/build-around.mjs"
   },
   "dependencies": {
     "three": "^0.180.0"

@@ -1,15 +1,22 @@
 <script lang="ts">
   import type { AddressHit } from '../data';
+  import { arrivalOf, shortlist, type Saved } from '../shortlist.svelte';
+  import { readParams } from './params';
+  import { roadName, storeyTag, typeWords } from './place';
   import Search from './Search.svelte';
+  import type { Arrival, Session } from './session.svelte';
 
   /**
    * The poster. The flat is already on screen behind it as a line drawing;
    * this says what it is in as few words as possible, and offers the way
-   * in: a block by its address, the bundled block that needs no network, or
-   * the typical flat. On a phone, the poster's words step aside while the
-   * field is in use, so the list has the room above the keyboard.
+   * in: a block by its address or a listing pasted in, the bundled block that
+   * needs no network, or the typical flat. Someone coming back finds the last
+   * flat they looked at and their shortlist first. On a phone, the poster's
+   * words step aside while the field is in use, so the list has the room
+   * above the keyboard. The footnote says what this is, and opens how it works.
    */
   let {
+    session,
     leaving,
     wide,
     finding,
@@ -19,6 +26,7 @@
     ondemo,
     onpick
   }: {
+    session: Session;
     leaving: boolean;
     wide: boolean;
     finding: string | null;
@@ -26,40 +34,95 @@
     height?: number;
     onstart: () => void;
     ondemo: () => void;
-    onpick: (hit: AddressHit) => void;
+    onpick: (hit: AddressHit, want: Arrival) => void;
   } = $props();
 
   let seeking = $state(false);
+  /** The list of blocks or a pasted listing is open over the field: on a wide screen it takes the words' place only then. */
+  let showing = $state(false);
+  const aside = $derived(wide ? showing : seeking);
+
+  // ── Coming back ──
+  const last = $derived(shortlist.last);
+  const saved = $derived(shortlist.list.length);
+  /** The ways in that need nothing typed, at most three: back to the last flat, the shortlist, then the bundled block and the typical flat. */
+  const ways = $derived(
+    (['last', 'shortlist', 'demo', 'typical'] as const).filter((w) => (w === 'last' ? !!last : w === 'shortlist' ? saved > 0 : true)).slice(0, 3)
+  );
+
+  /** A saved flat opens as a link to it would: its block, with its storey, side and type chosen. */
+  function openSaved(s: Saved): void {
+    const a = arrivalOf(s);
+    if (a) return onpick(a.hit, a.want);
+    const facing = readParams(`?${s.key}`).facing;
+    if (facing !== null) session.turn(facing);
+    onstart();
+  }
+  $effect(() => {
+    shortlist.opener = openSaved;
+    return () => {
+      if (shortlist.opener === openSaved) shortlist.opener = null;
+    };
+  });
 </script>
 
-<section class="poster" class:leaving class:wide class:seeking={seeking && !wide} bind:clientHeight={height} aria-label="Blk">
-  <div class="words" aria-hidden={seeking && !wide}>
+<section class="poster" class:leaving class:wide class:seeking={aside} bind:clientHeight={height} aria-label="Blk">
+  <div class="words" aria-hidden={aside}>
     <p class="tag num" style="--i:0">TYPICAL 4-ROOM BTO · 93 m²</p>
     <h1 class="mark" style="--i:1" aria-label="Blk">BLK</h1>
     <p class="line" style="--i:2">A showflat for every flat.</p>
     <p class="say" style="--i:3">Walk it at true scale. See where the real sun falls. Know which walls can go.</p>
   </div>
   <div class="go" style="--i:4">
-    <Search {finding} {trouble} up={!wide} bind:seeking {onpick} />
+    <!-- The list opens upward on any screen, into the room the words leave, so it never runs off the bottom. -->
+    <Search {finding} {trouble} up bind:seeking bind:showing {onpick} />
   </div>
   <div class="alts" style="--i:5">
-    <button class="alt" onclick={ondemo} disabled={leaving}>
-      <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
-        <path d="M5 17.5V3.5h7v14M12 8h3.5v9.5M3 17.5h14" />
-        <path class="lit" d="M7.4 6.4h2.2M7.4 9.4h2.2M7.4 12.4h2.2" />
-      </svg>
-      <span>Try Blk 440A Clementi Ave 3</span>
-      <svg class="nudge" width="16" height="16" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 9h12M10 4l5 5-5 5" /></svg>
-    </button>
-    <button class="alt" onclick={onstart} disabled={leaving}>
-      <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
-        <path d="M3 4.5h14v11H3zM10 4.5v6.2M10 13v2.5M3 10.5h4.4" />
-      </svg>
-      <span>Walk a typical 4-room</span>
-      <svg class="nudge" width="16" height="16" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 9h12M10 4l5 5-5 5" /></svg>
-    </button>
+    {#each ways as way (way)}
+      {#if way === 'last' && last}
+        <!-- The flat looked at last, one tap from its block. -->
+        <button class="alt" onclick={() => openSaved(last)} disabled={leaving}>
+          <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M8 5.5 4.5 9 8 12.5M4.8 9H12a4 4 0 0 1 0 8h-1.5" />
+          </svg>
+          <span class="two">
+            <span>Back to Blk {last.place?.blk}{#if last.storey}&nbsp;<span class="num">{storeyTag(last.storey)}</span>{/if}</span>
+            <span class="sub">{last.place ? roadName(last.place.road) : ''} · {typeWords(last.flatType)}</span>
+          </span>
+          <svg class="nudge" width="16" height="16" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 9h12M10 4l5 5-5 5" /></svg>
+        </button>
+      {:else if way === 'shortlist'}
+        <button class="alt" onclick={() => (session.sheet = 'shortlist')} disabled={leaving} aria-haspopup="dialog">
+          <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M5.5 3.5h9v14L10 14l-4.5 3.5v-14Z" />
+          </svg>
+          <span>Your shortlist <span class="count num">{saved}</span></span>
+          <svg class="nudge" width="16" height="16" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 9h12M10 4l5 5-5 5" /></svg>
+        </button>
+      {:else if way === 'demo'}
+        <button class="alt" onclick={ondemo} disabled={leaving}>
+          <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M5 17.5V3.5h7v14M12 8h3.5v9.5M3 17.5h14" />
+            <path class="lit" d="M7.4 6.4h2.2M7.4 9.4h2.2M7.4 12.4h2.2" />
+          </svg>
+          <span>Try Blk 440A Clementi Ave 3</span>
+          <svg class="nudge" width="16" height="16" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 9h12M10 4l5 5-5 5" /></svg>
+        </button>
+      {:else if way === 'typical'}
+        <button class="alt" onclick={onstart} disabled={leaving}>
+          <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M3 4.5h14v11H3zM10 4.5v6.2M10 13v2.5M3 10.5h4.4" />
+          </svg>
+          <span>Walk a typical 4-room</span>
+          <svg class="nudge" width="16" height="16" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 9h12M10 4l5 5-5 5" /></svg>
+        </button>
+      {/if}
+    {/each}
   </div>
-  <p class="foot" style="--i:6">Computer-generated models of typical layouts, on open data from OneMap and data.gov.sg. Not affiliated with HDB.</p>
+  <p class="foot" style="--i:6">
+    Computer-generated models of typical layouts, on HDB’s open data and OneMap’s street map. Not affiliated with HDB.
+    <button class="how" onclick={() => (session.sheet = 'method')} aria-haspopup="dialog">How Blk works</button>
+  </p>
 </section>
 
 <style>
@@ -69,8 +132,11 @@
     right: 0;
     bottom: 0;
     padding: 56px calc(var(--gutter) + 12px + var(--safe-r)) calc(18px + var(--safe-b)) calc(var(--gutter) + 12px + var(--safe-l));
-    /* The drawing fades into the paper under the words, so lines never run through type. */
-    background: linear-gradient(to bottom, transparent, var(--sky-1, #f1ede5) 30%);
+    /*
+     * The drawing fades into the paper under the words, so lines never run through type. The sky's own colours are set
+     * on the sky alone (atmosphere.ts), so the fade is the theme's surface, partly clear: paper by day, ink at night.
+     */
+    background: linear-gradient(to bottom, rgb(var(--surface-rgb) / 0), rgb(var(--surface-rgb) / 0.72) 30%);
     pointer-events: none;
   }
   .poster > :not(.words),
@@ -124,7 +190,10 @@
     font-size: 15px;
     line-height: 1.45;
   }
+  /* The list and the panel open over the ways in below: the rise-in animation gives each its own stacking context, so this one is put on top. */
   .go {
+    position: relative;
+    z-index: 1;
     margin-top: 18px;
   }
 
@@ -156,8 +225,41 @@
   .alt:active {
     transform: scale(0.98);
   }
-  .alt span {
+  .alt > span {
     flex: 1;
+    min-width: 0;
+  }
+  /* The last flat: where it is, and under it what it is. */
+  .two {
+    display: flex;
+    flex-direction: column;
+    padding: 6px 0;
+  }
+  .two > span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .two .num {
+    font-size: 13.5px;
+  }
+  .two .sub {
+    margin-top: 1px;
+    font-size: 12.5px;
+    font-weight: 400;
+    color: var(--ink-2);
+  }
+  .count {
+    display: inline-grid;
+    place-items: center;
+    min-width: 22px;
+    height: 20px;
+    margin-left: 6px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: rgb(var(--ink-rgb) / 0.08);
+    font-size: 12px;
+    vertical-align: 1px;
   }
   .alt svg {
     flex: none;
@@ -194,6 +296,27 @@
     line-height: 1.4;
     color: var(--ink-2);
     text-wrap: balance;
+  }
+  /* How it works: a word in the footnote, with 44 px to the finger over the space round it. */
+  .how {
+    position: relative;
+    display: inline;
+    font-weight: 600;
+    color: var(--ink);
+    text-decoration: underline;
+    text-decoration-color: var(--ink-3);
+    text-underline-offset: 3px;
+    white-space: nowrap;
+  }
+  .how::before {
+    content: '';
+    position: absolute;
+    inset: -14px -8px;
+  }
+  @media (hover: hover) {
+    .how:hover {
+      text-decoration-color: currentColor;
+    }
   }
 
   .poster.wide {

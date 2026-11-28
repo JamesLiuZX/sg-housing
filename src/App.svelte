@@ -3,8 +3,12 @@
   import { fade } from 'svelte/transition';
   import { DEMO_POSTAL, isDemoHit, lookupBlock, lookupDemo, lookupNeighbourHeights, searchAddress, type AddressHit, type BlockLookup } from './lib/data';
   import { Viewer, type Hooks, type Lens } from './lib/engine/Viewer';
+  import { followAddress } from './lib/share/link.svelte';
+  import { setTelegramBack, startTelegram } from './lib/share/telegram';
+  import { shortlist } from './lib/shortlist.svelte';
   import { Atmosphere } from './lib/ui/atmosphere';
   import BlockStage from './lib/ui/BlockStage.svelte';
+  import Disclosure from './lib/ui/Disclosure.svelte';
   import Dock from './lib/ui/Dock.svelte';
   import Landing from './lib/ui/Landing.svelte';
   import MapCredit from './lib/ui/MapCredit.svelte';
@@ -19,6 +23,8 @@
   import TopBar from './lib/ui/TopBar.svelte';
   import WalkHud from './lib/ui/WalkHud.svelte';
   import WallPin from './lib/ui/WallPin.svelte';
+  import { provideWalls } from './lib/ui/walls';
+  import { canTry } from './lib/sg/rules';
 
   const params = readParams();
   const session = new Session({
@@ -34,10 +40,44 @@
   /** How long the engine takes to ease the model to new insets (Viewer.setInsets), ms. */
   const INSETS_EASE = 500;
   /** What a link asks for on arrival at its block. */
-  const asked: Arrival = { storey: params.storey, side: params.side, type: params.type, mirrored: params.mirror };
+  const asked: Arrival = {
+    storey: params.storey,
+    side: params.side,
+    face: params.face,
+    along: params.along,
+    type: params.type,
+    layout: params.layout,
+    mirrored: params.mirror
+  };
 
   /** Overlays that follow the model subscribe here and are called after every rendered frame. */
   const frames = new Set<() => void>();
+  // The link is the flat: the address bar follows the view, so it can be sent as it is.
+  followAddress(session, () => viewer, frames);
+  // Opened inside Telegram, Blk fits its frame; anywhere else this does nothing.
+  startTelegram();
+  // Telegram's back button is Blk's own way back: out of a sheet, a walk, the flat, the block.
+  $effect(() => {
+    const stage = session.stage;
+    const sheet = session.sheet;
+    const place = session.place;
+    setTelegramBack(
+      sheet
+        ? () => (session.sheet = null)
+        : stage === 'walk'
+          ? () => void viewer?.exitWalk()
+          : stage === 'explore' && place
+            ? () => void backToBlock()
+            : stage === 'block'
+              ? backToSearch
+              : // While the camera travels between the block and the flat the button stays, and waits.
+                stage === 'entering' || stage === 'leaving'
+                ? () => {}
+                : null
+    );
+  });
+  // The flat on screen is the one the poster offers to go back to; a saved flat's facts stay current.
+  $effect(() => shortlist.seen(session));
 
   let sky = $state<HTMLElement>();
   let canvas = $state<HTMLCanvasElement>();
@@ -101,6 +141,7 @@
       if (session.stage === 'explore' && dockH > 0 && !w !== !session.wall) keepView = true;
       session.wall = w;
     },
+    removed: (ids) => (session.removed = ids),
     atmosphere: (day, gold) => atmosphere?.set(day, gold),
     storey: (n) => {
       heard = n;
@@ -112,6 +153,13 @@
     },
     map: (shown) => (session.mapShown = shown)
   };
+
+  // The Rules lens's "Try it": walls go down and come back through the engine, which reports through `removed`.
+  provideWalls({
+    remove: (id) => viewer?.removeWall(id, { instant: reduced }),
+    restore: (id) => viewer?.restoreWall(id, { instant: reduced }),
+    restoreAll: () => viewer?.restoreWalls({ instant: reduced })
+  });
 
   // A viewer per canvas. The canvas is keyed on `generation`, so a bump builds a fresh one.
   $effect(() => {
@@ -164,6 +212,11 @@
 
   /** On the finished model at the end of a link: the wall it names, or the room it walks into. */
   function linked(v: Viewer): void {
+    // Walls the link took down, where HDB's rules let them go; already down as the model lands.
+    for (const id of params.removed) {
+      const w = session.plan.walls.find((x) => x.id === id);
+      if (w && canTry(w)) v.removeWall(id, { instant: true });
+    }
     const wall = params.wall ? session.plan.walls.find((w) => w.id === params.wall) : null;
     if (wall) v.select(wall);
     if (params.walk) walkInto(params.walk === '1' ? null : params.walk);
@@ -216,8 +269,9 @@
     const facade = session.facade;
     const storey = session.storey;
     const along = session.along;
-    if (!facade || session.stage !== 'block') return;
-    untrack(() => viewer?.setUnit({ storey, facade, along }));
+    if (session.stage !== 'block') return;
+    // No side, or a type with no layout chosen: the marker comes off the block.
+    untrack(() => viewer?.setUnit(facade ? { storey, facade, along } : null));
   });
   // Once a block is on screen, its nearest neighbours' heights are asked for; a new block or the poster cancels that.
   $effect(() => {
@@ -425,7 +479,7 @@
     {#if viewer && session.stage === 'explore'}
       <RoomLabels {viewer} {session} {frames} onpick={walkInto} />
       {#if session.lens === 'rules' && session.wall}
-        <WallPin {viewer} {frames} wall={session.wall} />
+        <WallPin {viewer} {frames} wall={session.wall} down={session.removed.includes(session.wall.id)} />
       {/if}
     {/if}
   {/key}
@@ -433,6 +487,7 @@
   <div class="layer">
     {#if session.stage === 'landing' || session.stage === 'opening'}
       <Landing
+        {session}
         leaving={session.stage === 'opening'}
         {wide}
         {finding}
@@ -440,7 +495,7 @@
         bind:height={posterH}
         onstart={start}
         ondemo={() => openPlace(lookupDemo(), {})}
-        onpick={(hit) => void pick(hit)}
+        onpick={(hit, want) => void pick(hit, want)}
       />
     {/if}
 
@@ -476,7 +531,7 @@
          Going in, it waits for those words to fade; coming back out to the block, there are none to wait for. -->
     {#if traveling}
       <div class="standing" in:fade={{ duration: ms(200), delay: ms(session.stage === 'leaving' ? 0 : 280) }} out:fade={{ duration: ms(300) }}>
-        <p>Computer-generated model, not a photograph</p>
+        <p><Disclosure {session} /></p>
         <!-- OneMap's map is still on the table as the camera flies, so its attribution travels too. -->
         <MapCredit shown={session.mapShown} />
       </div>

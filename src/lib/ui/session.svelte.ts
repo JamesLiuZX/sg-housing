@@ -1,5 +1,6 @@
 import { Spring, prefersReducedMotion } from 'svelte/motion';
 import { facadeFacing, facades, knownNeighbourHeights, type Block, type BlockFacts, type BlockLookup, type Facade, type ResaleSummary } from '../data';
+import { storeyFor, type Storey } from '../arrive/paste';
 import type { Lens } from '../engine/Viewer';
 import { northForFacing } from '../plan/facing';
 import { mirror } from '../plan/mirror';
@@ -49,6 +50,10 @@ export interface Arrival {
   /** The typical layout a link was made with, kept when it is one of the type chosen, so the flat sent is the flat seen. */
   layout?: string | null;
   mirrored?: boolean;
+  /** The storey as a listing gives it ("11 to 15", "high floor"), placed in the block once its height is known; `storey` wins. */
+  listed?: Storey | null;
+  /** The asking price a listing gave, S$: `asking` from here. Left out, an arrival clears the last flat's. */
+  asking?: number | null;
 }
 
 const YEAR = new Date().getFullYear();
@@ -82,6 +87,8 @@ export class Session {
   sheet = $state<SheetName | null>(null);
   /** The wall chosen in the Rules lens. Set by the engine's `wall` hook. */
   wall = $state<Wall | null>(null);
+  /** Walls taken down in the Rules lens to try the flat without them, by id, in the order they went. Set by the engine's `removed` hook. */
+  removed = $state.raw<string[]>([]);
   playing = $state(false);
   /** True once the sky is dark enough that the interface has switched to light on ink. */
   night = $state(false);
@@ -219,7 +226,8 @@ export class Session {
   arrive(lookup: BlockLookup, want: Arrival = {}): void {
     this.place = lookup;
     this.neighbourStoreys = this.block ? knownNeighbourHeights(this.block).storeys : {};
-    this.setStorey(want.storey ?? usualStorey(lookup, this.storeys));
+    this.setStorey(want.storey ?? (want.listed ? storeyFor(want.listed, this.storeys, this.lowest) : usualStorey(lookup, this.storeys)));
+    this.asking = want.asking ?? null;
     const options = this.options;
     const asked = want.type ? (options.find((o) => o.flatType === want.type) ?? { flatType: want.type }) : null;
     this.mirrored = !!want.mirrored;
@@ -245,6 +253,7 @@ export class Session {
     this.mirrored = false;
     this.bearing = TYPICAL.plan.north;
     this.wall = null;
+    this.removed = [];
   }
 
   /** The lowest storey with flats: storey 1 is the void deck. */

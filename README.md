@@ -35,4 +35,23 @@ Blk needs no account, key or login with anyone. What it uses:
 
 **What a OneMap token would add, if it is ever wanted.** Nothing the product needs. A small proxy holding a token (`configureOneMap({ baseUrl })` in `src/lib/data/onemap.ts`, off by default) would let search name places that are not HDB blocks, such as a condominium or a school, instead of saying that no HDB block matches, and give estate names such as Clementi Cascadia.
 
+## Telegram
+
+Blk already runs as a Telegram Mini App, with no script of Telegram's: `src/lib/share/telegram.ts` speaks Telegram's web events directly and does nothing outside Telegram. Opened inside Telegram, Blk takes the full height, keeps a drag on the model from pulling the app closed, paints Telegram's header in its own sky, keeps clear of Telegram's safe areas, gives Telegram's back button its own way back, and sends a flat with Telegram's own chat picker. What needs a bot has to be set up by you, in Telegram, once:
+
+1. **Make the bot.** In Telegram open [@BotFather](https://t.me/BotFather), send `/newbot`, name it `Blk`, and give it a username that ends in `bot`, for example `BlkFlatBot`. BotFather replies with a token. Blk never needs it: keep it out of this repository.
+2. **Give the bot the Mini App.** Send `/newapp` to @BotFather and pick the bot. When asked, give the title `Blk`; a one-line description (`Any HDB block in 3D, with its real sun and the walls you can take down.`); the 640 × 360 picture `public/telegram-app.jpg`; `/empty` for the GIF; the web app address `https://jamesliuzx.github.io/sg-housing/` (the GitHub Pages site); and a short name, for example `flat`. The app opens at `https://t.me/BlkFlatBot/flat`.
+3. **Tell Blk the app's name**, so a flat sent to Telegram opens inside Telegram instead of the browser. In the repository's settings, under Secrets and variables, Actions, Variables, add `TELEGRAM_APP` with the value `BlkFlatBot/flat`. Then give the build step in `.github/workflows/deploy.yml` the variable:
+
+   ```yaml
+         - run: npm run build
+           env:
+             VITE_TELEGRAM_APP: ${{ vars.TELEGRAM_APP }}
+   ```
+
+   From the next deploy, the Telegram button sends `https://t.me/BlkFlatBot/flat?startapp=…`, the flat's link packed into Telegram's start parameter (`packQuery` in `src/lib/ui/params.ts`), and Blk opens on that same view.
+4. **A menu button, if you want one.** In @BotFather: `/mybots`, the bot, Bot Settings, Menu Button, then the same address and a label such as `Open Blk`.
+
+Not built, because each needs the bot's token on a server: the bot answering messages, inline mode (typing `@BlkFlatBot 440A Clementi` in any chat), sending the share picture into a chat through the bot, and a link preview drawn for each flat.
+
 Built on open data from data.gov.sg and OneMap. Not affiliated with HDB, CEA or any government agency.

@@ -81,6 +81,8 @@ export interface Uniforms {
   uCut: THREE.IUniform<Float32Array>;
   /** x: height of a cut wall. y: height a standing wall is clipped at, clear of the overshoot as walls spring up. */
   uCutSpan: THREE.IUniform<THREE.Vector2>;
+  /** One entry per wall: 0 standing, 1 taken down into the floor, shadow and all, to try the flat without it (Viewer.removeWall). */
+  uGone: THREE.IUniform<Float32Array>;
   /** Toward the sun, world, for the bloom at the windows. */
   uSunDir: THREE.IUniform<THREE.Vector3>;
   /** How strong the bloom at the windows is, by day under the ceiling. */
@@ -134,6 +136,7 @@ export function makeUniforms(walls: number, height: number): Uniforms {
     uReveal: { value: 0 },
     uCut: { value: new Float32Array(Math.max(1, walls)) },
     uCutSpan: { value: new THREE.Vector2(STUB, height * 1.15) },
+    uGone: { value: new Float32Array(Math.max(1, walls)) },
     uSunDir: { value: new THREE.Vector3(0, 1, 0) },
     uGlow: { value: 1 },
     uField: { value: null },
@@ -155,6 +158,8 @@ export interface Features {
   rise?: boolean;
   /** Belongs to a wall (aWall) and is cut down with it. */
   fold?: boolean;
+  /** Belongs to a wall (aWall) and goes with it when it is taken down (uGone), without being cut: for shadows. Fold implies it. */
+  gone?: boolean;
   /** Scales up from aPivot with uPop. With fold, pieces hung on a wall (aWall ≥ 0) also leave with it. */
   pop?: boolean;
   /** How strongly the rules lens recolours this material, 0 to 1. Needs aRule. */
@@ -188,6 +193,11 @@ float blkBack(float t) {
   float u = t - 1.0;
   return 1.0 + 2.2 * u * u * u + 1.2 * u * u;
 }`;
+
+/** Where a wall taken down ends, metres: just under the floor, so nothing of it shows. */
+export const GONE_Y = -0.035;
+/** A wall's top as it is taken down: from wherever the cut has it to just under the floor, eased as the cut is. */
+const GONE_TOP = `blkTop = mix(blkTop, ${GONE_Y.toFixed(3)}, smoothstep(0.0, 1.0, uGone[int(aWall + 0.5)]));\n`;
 
 /**
  * three's percentage-closer filter, widened. The 4×4 taps of the soft filter
@@ -260,6 +270,7 @@ export function shade<T extends THREE.Material>(mat: T, u: Uniforms, f: Features
     'blk',
     f.rise ? 'r' : '',
     f.fold ? `f${walls}` : '',
+    f.gone && !f.fold ? `x${walls}` : '',
     f.pop ? 'p' : '',
     rule ? `u${rule}` : '',
     f.cap ? 'c' : '',
@@ -282,8 +293,11 @@ export function shade<T extends THREE.Material>(mat: T, u: Uniforms, f: Features
 
   if (f.rise || f.pop) vHead += `attribute float aDelay;\n${BACK_OUT}\n`;
   if (f.fold) {
-    Object.assign(uniforms, { uCut: u.uCut, uCutSpan: u.uCutSpan });
-    vHead += `attribute float aWall;\nuniform float uCut[${walls}];\nuniform vec2 uCutSpan;\n`;
+    Object.assign(uniforms, { uCut: u.uCut, uCutSpan: u.uCutSpan, uGone: u.uGone });
+    vHead += `attribute float aWall;\nuniform float uCut[${walls}];\nuniform float uGone[${walls}];\nuniform vec2 uCutSpan;\n`;
+  } else if (f.gone) {
+    Object.assign(uniforms, { uCutSpan: u.uCutSpan, uGone: u.uGone });
+    vHead += `attribute float aWall;\nuniform float uGone[${walls}];\nuniform vec2 uCutSpan;\n`;
   }
   if (f.rise) {
     uniforms.uRise = u.uRise;
@@ -297,9 +311,15 @@ export function shade<T extends THREE.Material>(mat: T, u: Uniforms, f: Features
     // A cut wall is clipped at stub height. What stood above the cut is pressed into a
     // sliver rather than removed, so faces keep their order and nothing flickers.
     vBody += 'float blkTop = mix(uCutSpan.y, uCutSpan.x, smoothstep(0.0, 1.0, uCut[int(aWall + 0.5)]));\n';
+    vBody += GONE_TOP;
     vBody += f.cap
       ? 'transformed.y = min(transformed.y, blkTop);\n'
       : 'transformed.y = min(transformed.y, blkTop) + max(transformed.y - blkTop, 0.0) * 0.0002;\n';
+  }
+  if (f.gone && !f.fold && !f.pop) {
+    // Shadows ignore the cut, but a wall taken down is gone from the flat being tried, so its shadow goes too.
+    vBody += 'float blkTop = uCutSpan.y;\n' + GONE_TOP;
+    vBody += 'transformed.y = min(transformed.y, blkTop) + max(transformed.y - blkTop, 0.0) * 0.0002;\n';
   }
   if (f.cap) {
     Object.assign(uniforms, { uDraw: u.uDraw, uDay: u.uDay });
@@ -314,7 +334,8 @@ export function shade<T extends THREE.Material>(mat: T, u: Uniforms, f: Features
     uniforms.uPop = u.uPop;
     vHead += 'attribute vec3 aPivot;\nuniform float uPop;\n';
     vBody += 'float blkS = blkBack(clamp((uPop - aDelay * 0.7) / 0.3, 0.0, 1.0));\n';
-    if (f.fold) vBody += 'if (aWall > -0.5) blkS *= 1.0 - uCut[int(aWall + 0.5)];\n';
+    if (f.fold) vBody += 'if (aWall > -0.5) blkS *= (1.0 - uCut[int(aWall + 0.5)]) * (1.0 - uGone[int(aWall + 0.5)]);\n';
+    else if (f.gone) vBody += 'if (aWall > -0.5) blkS *= 1.0 - uGone[int(aWall + 0.5)];\n';
     vBody += 'transformed = aPivot + (transformed - aPivot) * blkS;\n';
   }
   if (rule) {
@@ -448,10 +469,11 @@ if (uBlkMirrorOn > 0.001) {
 /**
  * Depth material so shadows follow the same rise and pop as the visible mesh.
  * The cut is left out on purpose: shadows come from the flat as built, so the
- * sun on the floor stays true whichever walls are down.
+ * sun on the floor stays true whichever walls are cut. A wall taken down in
+ * the Rules lens is not cut but gone, and its shadow goes with it.
  */
 export function depthFor(kind: 'rise' | 'pop', u: Uniforms): THREE.MeshDepthMaterial {
-  return shade(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), u, kind === 'rise' ? { rise: true } : { pop: true });
+  return shade(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), u, kind === 'rise' ? { rise: true, gone: true } : { pop: true, gone: true });
 }
 
 /**

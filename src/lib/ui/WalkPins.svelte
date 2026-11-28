@@ -24,7 +24,9 @@
   // The viewer is fixed for the life of a walk.
   // svelte-ignore state_referenced_locally
   const space = new PlanSpace(viewer);
-  const pins = $derived(here ? roomPins(session.plan, here, session.roomSun.get(here), session.month) : []);
+  // Walls taken down in the Rules lens are not there to pin a caption to.
+  const standing = $derived(session.removed.length ? { ...session.plan, walls: session.plan.walls.filter((w) => !session.removed.includes(w.id)) } : session.plan);
+  const pins = $derived(here ? roomPins(standing, here, session.roomSun.get(here), session.month) : []);
 
   /** Stem from the point to the caption, px. */
   const STEM = 16;

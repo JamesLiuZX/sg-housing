@@ -290,6 +290,8 @@ export interface ResaleSummary {
   total: number;
   /** Newest first, at most 30. */
   recent: Resale[];
+  /** Every transaction on record since January 2017, newest first; `recent` is the first 30 of them. */
+  sales: Resale[];
   /** Most common type-and-model combinations first. */
   layouts: LayoutSeen[];
   /** Year the lease began, from the records; null when there were no sales. */

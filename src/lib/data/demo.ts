@@ -11,10 +11,12 @@
  * on the day it was taken. Nothing here touches the network.
  */
 
+import { hitOf } from './addresses';
+import type { AroundFile } from './around';
 import { locateBlock, prepareSector } from './blocks';
 import { summariseResales, toFacts, toHeight } from './datagov';
-import { SNAPSHOT_FACTS, SNAPSHOT_HEIGHTS, SNAPSHOT_HIT, SNAPSHOT_RESALES, SNAPSHOT_SHARD, SNAPSHOT_TAKEN } from './demo-snapshot';
-import { toHit } from './onemap';
+import { DEMO_AROUND } from './demo-around';
+import { SNAPSHOT_ADDRESS, SNAPSHOT_FACTS, SNAPSHOT_HEIGHTS, SNAPSHOT_RESALES, SNAPSHOT_SHARD, SNAPSHOT_TAKEN } from './demo-snapshot';
 import type { AddressHit, Block, BlockFacts, BlockHeight, BlockLookup, Found, ResaleSummary } from './types';
 
 export const DEMO_POSTAL = '121440';
@@ -33,10 +35,11 @@ let built: DemoLookup | null = null;
 
 function build(): DemoLookup {
   const fetchedAt = Date.parse(SNAPSHOT_TAKEN);
-  const hit = toHit(SNAPSHOT_HIT);
+  // The address as the search on the device hands it out.
+  const hit = hitOf(SNAPSHOT_ADDRESS);
   const block = locateBlock(prepareSector(SNAPSHOT_SHARD), DEMO_POSTAL);
   // The snapshot is generated and tested; a failure here is a broken build, not a runtime condition.
-  if (!hit || !block) throw new Error('demo snapshot is incomplete; run `npm run demo`');
+  if (!block) throw new Error('demo snapshot is incomplete; run `npm run demo`');
   const { block: blk, street, town, total, columns, rows } = SNAPSHOT_RESALES;
   const records = rows.map((r) => ({ ...Object.fromEntries(columns.map((c, i) => [c, r[i]])), block: blk, street_name: street, town }));
   return {
@@ -57,7 +60,7 @@ export function lookupDemo(): DemoLookup {
   return structuredClone(built);
 }
 
-/** The OneMap hit that leads to the bundled block, e.g. to show it as a suggestion before anything is typed. */
+/** The search hit that leads to the bundled block, e.g. to show it as a suggestion before anything is typed. */
 export function demoHit(): AddressHit {
   return lookupDemo().hit;
 }
@@ -65,6 +68,15 @@ export function demoHit(): AddressHit {
 /** True when a hit is the bundled block, so the interface can use `lookupDemo` instead of the network. */
 export function isDemoHit(hit: Pick<AddressHit, 'postal'>): boolean {
   return hit.postal === DEMO_POSTAL;
+}
+
+/**
+ * What is round the bundled block (its stations, schools, hawker centres and
+ * parks), from the bundled slice of public/around/places.json, which gives the
+ * same answer for it as the whole file. A fresh copy each call; no network.
+ */
+export function demoAround(): AroundFile {
+  return structuredClone(DEMO_AROUND);
 }
 
 let heights: ReadonlyMap<string, Readonly<BlockHeight> | null> | null = null;

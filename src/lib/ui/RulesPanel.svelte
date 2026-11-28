@@ -1,18 +1,19 @@
 <script lang="ts">
   import type { Wall } from '../plan/types';
-  import { CAVEAT, LEGEND, verdictFor, wallLength, wallPlace } from '../sg/rules';
+  import { CAVEAT, FOR_REAL, OLDER_NOTE, canTry, flatAge, joinedNames, joinedSpace, legendFor, verdictFor, wallLength, wallPlace } from '../sg/rules';
   import type { Session } from './session.svelte';
+  import { useWalls } from './walls';
 
   /**
    * The Rules lens: the colour key, and when a wall is chosen, what HDB says
-   * about it. Choosing and clearing both go through the engine, so the
-   * highlight on the model and this sheet can never disagree.
+   * about it. Choosing and clearing go through the engine, so the highlight
+   * on the model and this panel never disagree; so does taking a wall down.
    *
-   * On a phone the verdict has to leave the model room above it, so it is set
-   * tight: the wall and the way through the walls on one row, the answer as a
-   * stamp, two lines of reason, the caveat on one line, and the sources. The
-   * colour key steps aside while a wall is chosen, since the stamp carries
-   * that wall's colour and words; it returns when the wall is closed.
+   * On a phone it has to leave the model room above it, so a verdict is set
+   * tight, in the order a person asks: which wall, the answer as a stamp, one
+   * line of why, then what they can do (take it down to see the room opened,
+   * or why it stays) and the way to the rule in full. The colour key steps
+   * aside while a wall is chosen, since the stamp carries that wall's colour.
    */
   let {
     session,
@@ -20,24 +21,37 @@
     onclear
   }: { session: Session; onselect: (wall: Wall) => void; onclear: () => void } = $props();
 
+  const walls$ = useWalls();
+
   /** Every wall that has a verdict, in plan order, for stepping through without aiming at thin partitions. */
   // svelte-ignore state_referenced_locally
   const walls = session.plan.walls.filter((w) => verdictFor(w));
 
+  const age = $derived(flatAge(session.facts?.yearCompleted, session.template.lease));
   const wall = $derived(session.wall);
-  const verdict = $derived(wall ? verdictFor(wall) : null);
+  const verdict = $derived(wall ? verdictFor(wall, session.plan, age) : null);
+  const down = $derived(!!wall && session.removed.includes(wall.id));
+  const joined = $derived(wall && down ? joinedSpace(session.plan, session.removed, wall) : null);
   const place = $derived(wall ? wallPlace(session.plan, wall) : '');
+  const legend = $derived(legendFor(session.plan, age));
+  const downCount = $derived(session.removed.length);
 
   function step(by: number): void {
     const i = wall ? walls.findIndex((w) => w.id === wall.id) : by > 0 ? -1 : 0;
     onselect(walls[(i + by + walls.length) % walls.length]);
   }
 
-  // The sheet eases to the height of its content rather than jumping from wall to wall.
+  function toggle(): void {
+    if (!wall || !canTry(wall)) return;
+    if (down) walls$?.restore(wall.id);
+    else walls$?.remove(wall.id);
+  }
+
+  // The panel eases to the height of its content rather than jumping from wall to wall.
   let inner = $state(0);
 
   function onkey(e: KeyboardEvent): void {
-    if (e.key === 'Escape' && wall) onclear();
+    if (e.key === 'Escape' && wall && !session.sheet) onclear();
   }
 </script>
 
@@ -63,33 +77,65 @@
                 </button>
               </div>
             </header>
-            <p class="where">{place ? `${place} · ` : ''}<span class="num">{wallLength(wall)}</span></p>
 
-            <p class="chip" data-tone={verdict.tone}>
-              <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-                {#if verdict.tone === 'yes'}
-                  <path d="m3 7.3 2.6 2.6L11 4.4" />
-                {:else if verdict.tone === 'wet'}
-                  <path d="M7 3.2v4.6M7 10.4v.4" />
+            {#key down}
+              <p class="where">
+                {#if joined}
+                  {joined.rooms.length > 3 ? `${joined.rooms.length} rooms` : joinedNames(joined)}, now one space ·
+                  <span class="num">{joined.areaSqm.toFixed(1)} m²</span>
                 {:else}
-                  <path d="m3.8 3.8 6.4 6.4m0-6.4-6.4 6.4" />
+                  {place ? `${place} · ` : ''}<span class="num">{wallLength(wall)}</span>
                 {/if}
-              </svg>
-              {verdict.chip}
-            </p>
-            <p class="why">{verdict.why}</p>
+              </p>
+            {/key}
+
+            <div class="answer">
+              <p class="chip" data-tone={verdict.tone}>
+                <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                  {#if verdict.tone === 'yes'}
+                    <path d="m3 7.3 2.6 2.6L11 4.4" />
+                  {:else if verdict.tone === 'wet'}
+                    <path d="M7 3.2v4.6M7 10.4v.4" />
+                  {:else}
+                    <path d="m3.8 3.8 6.4 6.4m0-6.4-6.4 6.4" />
+                  {/if}
+                </svg>
+                {verdict.answer}
+              </p>
+              {#if !verdict.certain}
+                <button class="less" onclick={() => (session.sheet = 'rule')}>{OLDER_NOTE}</button>
+              {/if}
+            </div>
+
+            {#key down}
+              <p class="why">{down ? FOR_REAL : verdict.why}</p>
+            {/key}
+
+            <div class="act">
+              {#if verdict.canTry}
+                <button class="try" class:down onclick={toggle}>
+                  <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+                    <path class="dash" d="M2.5 15.5h2.4m2.6 0h3m2.6 0h2.4" />
+                    {#if down}
+                      <path d="M9 12.5V3.5m-3.4 3.4L9 3.5l3.4 3.4" />
+                    {:else}
+                      <path d="M9 2.5v9m-3.4-3.4L9 11.5l3.4-3.4" />
+                    {/if}
+                  </svg>
+                  {down ? 'Put it back' : 'Take it down'}
+                </button>
+              {:else}
+                <p class="stays">
+                  <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 7.2h8v6.3H4zM5.8 7.2V5.4a2.2 2.2 0 0 1 4.4 0v1.8" /></svg>
+                  {verdict.stays}
+                </p>
+              {/if}
+              <button class="full" onclick={() => (session.sheet = 'rule')}>
+                The rule in full
+                <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="m5.5 3.5 3.5 3.5-3.5 3.5" /></svg>
+              </button>
+            </div>
             <p class="caveat">{CAVEAT}</p>
-            <ul class="sources">
-              {#each verdict.sources as s (s.url)}
-                <li>
-                  <a href={s.url} target="_blank" rel="noopener">
-                    {s.label}
-                    <svg width="11" height="11" viewBox="0 0 11 11" aria-hidden="true"><path d="M3.5 2.5h5v5M8.5 2.5l-6 6" /></svg>
-                    <span class="visually-hidden">(opens in a new tab)</span>
-                  </a>
-                </li>
-              {/each}
-            </ul>
           </article>
         {/key}
       {:else}
@@ -100,10 +146,26 @@
           </button>
         </div>
         <ul class="legend" aria-label="Wall colours">
-          {#each LEGEND as k (k.tone)}
+          {#each legend.keys as k (k.tone)}
             <li><span class="key" data-tone={k.tone} aria-hidden="true"></span>{k.label}</li>
           {/each}
+          {#if legend.note}<li class="note">{legend.note}</li>{/if}
         </ul>
+        <div class="foot">
+          {#if downCount}
+            <p class="downs">
+              <span class="key dashed" aria-hidden="true"></span>
+              <span><span class="num">{downCount}</span> {downCount === 1 ? 'wall' : 'walls'} taken down</span>
+            </p>
+            <button class="back" onclick={() => walls$?.restoreAll()}>Put {downCount === 1 ? 'it' : 'all'} back</button>
+          {:else}
+            <span></span>
+          {/if}
+          <button class="full" onclick={() => (session.sheet = 'rule')}>
+            Every rule
+            <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="m5.5 3.5 3.5 3.5-3.5 3.5" /></svg>
+          </button>
+        </div>
       {/if}
     </div>
   </div>
@@ -137,12 +199,14 @@
     --tone-deep: #d99a1e;
   }
 
+  /* Clips while the height eases; 4 px wider than the text each side, so a capital's overhang is never cut. */
   .body {
     overflow: hidden;
+    margin: 0 -4px;
     transition: height 420ms var(--ease-out);
   }
   .inner {
-    padding: 8px 0 6px;
+    padding: 8px 4px 6px;
   }
 
   /* ── Nothing chosen ── */
@@ -179,6 +243,10 @@
   .where {
     font-size: 12.5px;
     color: var(--ink-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    animation: fade-in 320ms var(--ease-out) both;
   }
   .where .num {
     font-size: 12px;
@@ -209,7 +277,10 @@
       background: rgb(var(--ink-rgb) / 0.06);
     }
   }
-  .icon path {
+  .icon path,
+  .full path,
+  .try path,
+  .stays path {
     fill: none;
     stroke: currentColor;
     stroke-width: 1.7;
@@ -217,12 +288,17 @@
     stroke-linejoin: round;
   }
 
+  .answer {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 8px;
+  }
   /* The answer, set like a stamp. White on the deep tones; ink on amber, which is too light for white. */
   .chip {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    margin-top: 8px;
     padding: 5px 12px 5px 9px;
     border-radius: 999px;
     background: var(--tone-deep);
@@ -255,49 +331,105 @@
       opacity: 1;
     }
   }
+  /* Less certain: a quiet tag beside the stamp, which opens the reason in the sheet. 44 px tall to the finger. */
+  .less {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    margin: -10px 0;
+    font-size: 12px;
+    color: var(--ink-2);
+    text-decoration: underline dotted;
+    text-decoration-color: var(--ink-3);
+    text-underline-offset: 3px;
+  }
 
   .why {
     margin-top: 7px;
     font-size: 13px;
     line-height: 1.36;
     text-wrap: pretty;
+    /* Two lines held, so the panel keeps its height, and the model its place, while a wall goes down. */
+    min-height: calc(2 * 1.36em);
+    animation: fade-in 320ms var(--ease-out) both;
+  }
+
+  /* What can be done: try it, or why it stays; and the rule in full. One row, the same height either way. */
+  .act {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 8px;
+    min-height: 44px;
+  }
+  .try {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 44px;
+    padding: 0 18px 0 14px;
+    border-radius: 999px;
+    background: var(--ink);
+    color: var(--surface);
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: -0.005em;
+    white-space: nowrap;
+    transition:
+      transform 180ms var(--ease-out),
+      background-color 220ms;
+  }
+  .try:active {
+    transform: scale(0.965);
+  }
+  /* Down, it turns to glass: the wall is gone, and bringing it back is the lesser act. */
+  .try.down {
+    background: rgb(var(--ink-rgb) / 0.08);
+    color: var(--ink);
+    box-shadow: inset 0 0 0 0.5px var(--line);
+  }
+  .try .dash {
+    stroke-dasharray: none;
+    stroke-width: 1.5;
+    opacity: 0.75;
+  }
+  .stays {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ink-2);
+  }
+  .stays svg {
+    flex: none;
+  }
+  .full {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    min-height: 44px;
+    margin-right: -4px;
+    padding: 0 4px;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    color: var(--ink);
+  }
+  .full svg {
+    transition: transform 220ms var(--spring-snappy);
+  }
+  @media (hover: hover) {
+    .full:hover svg {
+      transform: translateX(2px);
+    }
   }
   .caveat {
-    margin-top: 5px;
+    margin-top: 4px;
     font-size: 11.5px;
     line-height: 1.3;
     color: var(--ink-2);
-  }
-  .sources {
-    display: flex;
-    flex-wrap: wrap;
-    column-gap: 18px;
-  }
-  /* 44 px to the finger, in a 34 px row: the extra reaches into the space above and below, which holds no other control. */
-  .sources a {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    min-height: 44px;
-    margin: -5px 0;
-    font-size: 12px;
-    font-weight: 500;
-    text-decoration: underline;
-    text-decoration-color: var(--line);
-    text-underline-offset: 3px;
-    transition: text-decoration-color 180ms;
-  }
-  @media (hover: hover) {
-    .sources a:hover {
-      text-decoration-color: currentColor;
-    }
-  }
-  .sources path {
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.4;
-    stroke-linecap: round;
-    stroke-linejoin: round;
   }
 
   /* ── The key ── */
@@ -306,7 +438,7 @@
     grid-template-columns: 1fr 1fr;
     gap: 5px 12px;
     margin-top: 2px;
-    padding: 9px 0 5px;
+    padding: 9px 0 4px;
     border-top: 0.5px solid var(--line-soft);
     font-size: 12px;
     color: var(--ink-2);
@@ -316,6 +448,12 @@
     align-items: center;
     gap: 8px;
     white-space: nowrap;
+  }
+  .legend .note {
+    grid-column: 1 / -1;
+    white-space: normal;
+    font-size: 11.5px;
+    line-height: 1.3;
   }
   /* Drawn like a wall in plan: a short thick bar. */
   .key {
@@ -327,6 +465,40 @@
     /* A hairline edge, so the deep shelter red still reads on night glass. */
     box-shadow: 0 0 0 0.5px var(--line);
   }
+  /* A wall taken down: its outline, dashed, as on the floor. */
+  .key.dashed {
+    height: 7px;
+    background: none;
+    box-shadow: none;
+    border: 1.5px dashed var(--ink);
+    border-radius: 1px;
+  }
+
+  .foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 44px;
+    margin-bottom: -6px;
+  }
+  .downs {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--ink-2);
+  }
+  .back {
+    min-height: 44px;
+    margin-right: auto;
+    padding: 0 6px;
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-color: var(--line);
+    text-underline-offset: 3px;
+  }
 
   @media (min-width: 820px) {
     .rules {
@@ -335,8 +507,16 @@
     }
     .legend {
       display: flex;
+      flex-wrap: wrap;
       justify-content: space-between;
-      gap: 14px;
+      gap: 6px 14px;
+    }
+    .legend .note {
+      flex-basis: 100%;
+    }
+    /* Wide, the reason and the line that replaces it are one line each: nothing to hold the height for. */
+    .why {
+      min-height: 0;
     }
   }
 </style>

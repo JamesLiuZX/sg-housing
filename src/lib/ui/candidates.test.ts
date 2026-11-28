@@ -138,7 +138,7 @@ function block(spec: { fp: Footprint; storeys: number; year: number; lease: numb
     hit,
     block: { status: 'ok', data: { postal: '000001', blk: '1', lat: 1.3, lng: 103.8, footprint: spec.fp, neighbours: [] }, fetchedAt: 0 },
     facts: { status: 'ok', data: { blk: '1', street: 'ROAD', storeys: spec.storeys, yearCompleted: spec.year, dwellingUnits: 100, units: [], residential: true, source: SOURCE }, fetchedAt: 0 },
-    resales: { status: 'ok', data: { blk: '1', street: 'ROAD', town: 'TOWN', total: recent.length, recent, layouts, leaseStart: spec.lease, source: SOURCE }, fetchedAt: 0 }
+    resales: { status: 'ok', data: { blk: '1', street: 'ROAD', town: 'TOWN', total: recent.length, recent, sales: recent, layouts, leaseStart: spec.lease, source: SOURCE }, fetchedAt: 0 }
   };
 }
 

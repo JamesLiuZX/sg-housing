@@ -1,5 +1,6 @@
 <script lang="ts">
   import BlockOutline from './BlockOutline.svelte';
+  import Disclosure from './Disclosure.svelte';
   import FlatChooser from './FlatChooser.svelte';
   import MapCredit from './MapCredit.svelte';
   import { facingWords, factsLine, roadName, storeyTag } from './place';
@@ -11,11 +12,14 @@
   /**
    * The block stage: the real block stands in the middle, and round it only
    * what it takes to find a flat in it. Who the block is, top left. Its
-   * height, as a scale at the right edge under the thumb, with the storey and
-   * its resales at the scale's foot. The side the living room faces, tapped
-   * on the block (or on its outline, top right). The flat type and the way in
-   * at the bottom, with the sun, which arrives low in the west so the shadows
-   * say where it will fall.
+   * height, as a scale at the right edge under the thumb: on a phone the
+   * thumb carries the storey's number and the last sale of the chosen type
+   * there; on a wide screen the storey and its resales stand at the scale's
+   * foot. The side the living room faces, tapped on the block (or on its
+   * outline, top right). The flat type and the way in at the bottom, with the
+   * sun, which arrives low in the west so the shadows say where it will fall.
+   * On the ground at the bottom left, the map's switch and what opens the
+   * block's records: every sale (Sales) and what is round it (Nearby).
    *
    * Nothing worth reading is read through the block. The words sit in bands
    * at the top and bottom (on a wide screen, the left and bottom), their
@@ -57,6 +61,8 @@
     void panelW;
     left = wide && panel ? Math.round(panel.offsetLeft + panel.offsetWidth) : 0;
   });
+  /** Height of the switches and the map's credit on the ground, so the scale stops above them. */
+  let groundH = $state(0);
 </script>
 
 {#snippet who(big: boolean)}
@@ -82,30 +88,41 @@
   </div>
 {/snippet}
 
-{#snippet cta()}
-  <div class="cta">
-    {#if faces}
-      <p class="faces">
-        <span class="k">Faces</span> <strong>{faces.point}</strong> · <span class="num">{faces.deg}°</span>
-      </p>
-      <button class="btn btn-primary enter" onclick={onenter} disabled={leaving}>
-        Enter {storeyTag(session.storey)}
-        <svg class="nudge" width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
-          <path d="M3 9h12M10 4l5 5-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
-      </button>
-    {:else}
-      <p class="prompt">
-        <span class="tap" aria-hidden="true"></span>
-        Tap the side your living room faces.
-      </p>
-    {/if}
+{#snippet records()}
+  <!-- The block's records, each opening in the sheet: every resale, and what is round the block. -->
+  <div class="records">
+    <button class="record glass" aria-haspopup="dialog" onclick={() => (session.sheet = 'sales')}>Sales</button>
+    <button class="record glass" aria-haspopup="dialog" onclick={() => (session.sheet = 'nearby')}>Nearby</button>
   </div>
+{/snippet}
+
+{#snippet cta()}
+  <!-- A type Blk cannot draw has no way in, so nothing asks for a side; FlatChooser says why. -->
+  {#if !session.missing}
+    <div class="cta">
+      {#if faces}
+        <p class="faces">
+          <span class="k">Faces</span> <strong>{faces.point}</strong> · <span class="num">{faces.deg}°</span>
+        </p>
+        <button class="btn btn-primary enter" onclick={onenter} disabled={leaving}>
+          Enter {storeyTag(session.storey)}
+          <svg class="nudge" width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+            <path d="M3 9h12M10 4l5 5-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+      {:else}
+        <p class="prompt">
+          <span class="tap" aria-hidden="true"></span>
+          Tap the side your living room faces.
+        </p>
+      {/if}
+    </div>
+  {/if}
 {/snippet}
 
 {#snippet ground()}
   <!-- OneMap's map under the block: the switch for it, and its attribution while it is on the table, on the ground's own corner. -->
-  <div class="ground" style:bottom="{bottom + 10}px" style:left={wide ? `${left + 24}px` : null} data-avoid>
+  <div class="ground" style:bottom="{bottom + 10}px" style:left={wide ? `${left + 24}px` : null} bind:clientHeight={groundH} data-avoid>
     <button class="maponoff glass" class:on={mapOn} aria-pressed={mapOn} onclick={() => (session.ground = mapOn ? 'paper' : 'map')}>
       <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
         <path class="sheet-of" d="M2.5 4.6 6.5 3l5 1.6 4-1.6v10.4l-4 1.6-5-1.6-4 1.6Z" />
@@ -124,11 +141,12 @@
   {#if wide}
     <section class="panel" bind:this={panel} bind:clientWidth={panelW} data-avoid>
       {@render who(true)}
+      {@render records()}
       <div class="sheet">
         <FlatChooser {session} />
         {@render cta()}
       </div>
-      <p class="disclose">Computer-generated model, not a photograph</p>
+      <p class="disclose"><Disclosure {session} /></p>
     </section>
     <div class="map" data-avoid><BlockOutline {session} /></div>
     <div class="scale" style:bottom="{bottom + 12}px" data-avoid><StoreyScrubber {session} /></div>
@@ -140,13 +158,14 @@
     <div class="band" bind:clientHeight={top}>
       <header class="top" data-avoid>
         {@render who(false)}
-        <p class="disclose">Computer-generated model, not a photograph</p>
+        <p class="disclose"><Disclosure {session} /></p>
+        {@render records()}
       </header>
       <div class="map" data-avoid><BlockOutline {session} /></div>
     </div>
-    <div class="scale" style:top="{top + 8}px" style:bottom="{bottom + 4}px" data-avoid><StoreyScrubber {session} /></div>
+    <!-- The scale stops above the switches on the ground, so the price riding its thumb never lands on them. -->
+    <div class="scale" style:top="{top + 8}px" style:bottom="{bottom + 10 + groundH + 6}px" data-avoid><StoreyScrubber {session} tag /></div>
     <div class="dock" bind:clientHeight={bottom} data-avoid>
-      <StoreyReadout {session} />
       <SunPill {session} />
       <div class="sheet glass">
         <FlatChooser {session} />
@@ -327,6 +346,44 @@
     margin-top: 6px;
   }
 
+  /* The block's records: two small pills under its facts, each a 44 px target round a 34 px mark. */
+  .records {
+    display: flex;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .record {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    height: 34px;
+    padding: 0 14px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: -0.005em;
+    text-shadow: none;
+    pointer-events: auto;
+    transition: transform 180ms var(--ease-out);
+  }
+  .record::before {
+    content: '';
+    position: absolute;
+    inset: -5px -4px;
+  }
+  .record:active {
+    transform: scale(0.96);
+  }
+  .wide .records {
+    gap: 10px;
+    margin-top: -10px;
+  }
+  .wide .record {
+    height: 40px;
+    padding: 0 18px;
+    font-size: 14px;
+  }
+
   /* ── The outline and the scale ── */
   .map {
     flex: none;
@@ -436,7 +493,8 @@
     gap: 10px;
   }
   .dock .sheet {
-    padding: 10px 10px 12px;
+    gap: 8px;
+    padding: 8px 10px 10px;
     border-radius: 24px;
   }
 
@@ -449,6 +507,10 @@
     min-height: 52px;
     padding-top: 10px;
     border-top: 0.5px solid var(--line-soft);
+  }
+  .dock .cta {
+    min-height: 48px;
+    padding-top: 8px;
   }
   .faces {
     font-size: 14px;
@@ -477,7 +539,7 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    min-height: 48px;
+    min-height: 44px;
     font-size: 14.5px;
     font-weight: 600;
     letter-spacing: -0.008em;

@@ -1,25 +1,41 @@
 <script lang="ts">
-  import { soldRanges } from './place';
+  import { fade } from 'svelte/transition';
+  import { ms } from './motion';
+  import { monthYear, money, typeWords } from './place';
+  import { dollars, monthLong, onStorey, rangeWords, soldBands, typeSales } from './sales';
   import type { Session } from './session.svelte';
 
   /**
    * The block's height as a scale you run a thumb along, the way a lift
    * panel reads: one tick a storey, every fifth longer, and a darker stroke
-   * where flats have been resold. The storey it is on, and the resale facts
-   * there, are StoreyReadout's, at the foot of the scale.
+   * on each range of storeys where a flat of the chosen type has been resold
+   * since 2017. With `tag` (a phone, where the storey has no room of its own)
+   * the thumb carries the storey's number, and the last sale of that type on
+   * the thumb's range of storeys rides beside it, its range drawn darker, so
+   * the price of a height is read where the finger is. Without it the storey
+   * and its resales are StoreyReadout's, at the foot of the scale.
    */
-  let { session }: { session: Session } = $props();
+  let { session, tag = false }: { session: Session; tag?: boolean } = $props();
 
   const n = $derived(session.storeys);
   /** Storey 1 is the void deck: the scale shows it, but the thumb stops a storey above. */
   const low = $derived(session.lowest);
   const storey = $derived(session.storey);
-  const sold = $derived(soldRanges(session.resales));
+  const flatType = $derived(session.option?.flatType ?? null);
+  const sales = $derived(typeSales(session.resales, flatType));
+  const sold = $derived(soldBands(sales));
+  /** The latest sale of the type on the range of storeys the thumb is on. */
+  const here = $derived(sales.find((s) => onStorey(s, storey)) ?? null);
+  const hereBand = $derived(here ? sold.find(([a, b]) => storey >= a && storey <= b) : null);
+  const valueText = $derived(
+    `Storey ${storey} of ${n}` +
+      (tag && here && flatType ? `; last ${typeWords(flatType)} resale on ${rangeWords(here)}, ${dollars(here.price)}, ${monthLong(here.month)}` : '')
+  );
 
   let rail = $state<HTMLElement>();
   let h = $state(0);
   /** Clear space at each end of the rail, so the thumb never runs off it. */
-  const PAD = 12;
+  const PAD = $derived(tag ? 14 : 12);
   const y = (s: number) => (n <= 1 ? h / 2 : h - PAD - ((s - 1) / (n - 1)) * (h - 2 * PAD));
 
   let held = $state(false);
@@ -64,7 +80,14 @@
   }
 </script>
 
-<div class="storeys">
+<div class="storeys" class:tag class:held>
+  {#if tag && here && h > 0}
+    <!-- The price of this height, beside the finger. Read out with the slider's value. -->
+    <p class="price" aria-hidden="true" style:transform="translateY({y(storey).toFixed(1)}px)" transition:fade={{ duration: ms(160) }}>
+      <span class="p num">{money(here.price)}</span>
+      <span class="m num">{monthYear(here.month)}</span>
+    </p>
+  {/if}
   <div
     class="rail"
     class:held
@@ -77,7 +100,7 @@
     aria-valuemin={low}
     aria-valuemax={n}
     aria-valuenow={storey}
-    aria-valuetext="Storey {storey} of {n}"
+    aria-valuetext={valueText}
     onpointerdown={down}
     onpointermove={move}
     onpointerup={release}
@@ -92,11 +115,16 @@
           <line class="tick" class:major={s % 5 === 0 || s === 1 || s === n} x1={s % 5 === 0 ? 20 : 24} x2="30" y1={y(s)} y2={y(s)} />
         {/each}
         {#each sold as [a, b] (a)}
-          <line class="sold" x1="34" x2="34" y1={y(Math.min(n, a))} y2={y(Math.min(n, b))} />
+          <line class="sold" class:here={tag && hereBand?.[0] === a} x1="35" x2="35" y1={y(Math.min(n, a))} y2={y(Math.min(n, b))} />
         {/each}
         <g class="thumb" style:transform="translateY({y(storey).toFixed(1)}px)">
-          <line class="lead" x1="2" x2="18" y1="0" y2="0" />
-          <rect x="18" y="-7" width="24" height="14" rx="7" />
+          <line class="lead" x1="2" x2={tag ? 14 : 18} y1="0" y2="0" />
+          {#if tag}
+            <rect class="cap" x="14" y="-11" width="32" height="22" rx="11" />
+            <text class="no" x="30" y="4.2" text-anchor="middle">{storey}</text>
+          {:else}
+            <rect class="cap" x="18" y="-7" width="24" height="14" rx="7" />
+          {/if}
         </g>
       </svg>
     {/if}
@@ -105,6 +133,7 @@
 
 <style>
   .storeys {
+    position: relative;
     display: flex;
     justify-content: flex-end;
     height: 100%;
@@ -149,6 +178,14 @@
     stroke-width: 2;
     stroke-linecap: round;
     opacity: 0.55;
+    transition:
+      opacity 200ms,
+      stroke-width 200ms;
+  }
+  /* The range the price beside the thumb was sold on. */
+  .sold.here {
+    stroke-width: 3;
+    opacity: 1;
   }
   .thumb {
     transition: transform 220ms var(--spring-snappy);
@@ -156,18 +193,58 @@
   .held .thumb {
     transition-duration: 60ms;
   }
-  .thumb rect {
+  .cap {
     fill: var(--ink);
     stroke: var(--surface);
     stroke-width: 1.5;
     transition: transform 260ms var(--spring);
     transform-origin: 30px 0;
   }
-  .held .thumb rect {
+  .held .cap {
     transform: scale(1.12);
+  }
+  .no {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    font-weight: 500;
+    letter-spacing: -0.02em;
+    fill: var(--surface);
+    pointer-events: none;
   }
   .lead {
     stroke: var(--ink);
     stroke-width: 1;
+  }
+
+  /* The price, left of the thumb, its middle on the thumb's line. */
+  .price {
+    position: absolute;
+    top: 0;
+    right: 46px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    margin-top: -18px;
+    padding: 3px 8px 4px;
+    border-radius: 10px;
+    background: var(--glass);
+    border: 0.5px solid var(--line);
+    -webkit-backdrop-filter: blur(12px) saturate(1.3);
+    backdrop-filter: blur(12px) saturate(1.3);
+    line-height: 1.2;
+    white-space: nowrap;
+    pointer-events: none;
+    transition: transform 220ms var(--spring-snappy);
+  }
+  .held .price {
+    transition-duration: 60ms;
+  }
+  .p {
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .m {
+    font-size: 10.5px;
+    color: var(--ink-2);
   }
 </style>

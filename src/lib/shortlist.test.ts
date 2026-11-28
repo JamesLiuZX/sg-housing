@@ -1,0 +1,196 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { lookupDemo } from './data/demo';
+import type { DaySun } from './sg/shade';
+import { afternoonOf, arrivalOf, flatKey, leaseLeft, readStore, savedOf, setShortlistStorage, shortlist, type StorageLike } from './shortlist.svelte';
+import { readParams } from './ui/params';
+import { Session } from './ui/session.svelte';
+
+/** The bundled block's flat on its north-north-west side, as in the link tests. */
+function demoFlat(storey = 25, type?: string): Session {
+  const s = new Session({ minutes: 990, month: 5 });
+  s.arrive(lookupDemo(), { storey, type });
+  s.chooseSide(s.sides.find((f) => Math.round(f.bearing) === 328)!, 0.5);
+  s.stage = 'explore';
+  return s;
+}
+
+function memory(): StorageLike & { data: Map<string, string> } {
+  const data = new Map<string, string>();
+  return { data, getItem: (k) => data.get(k) ?? null, setItem: (k, v) => void data.set(k, v), removeItem: (k) => void data.delete(k) };
+}
+
+let store: ReturnType<typeof memory>;
+beforeEach(() => {
+  store = memory();
+  setShortlistStorage(store);
+  shortlist.load();
+});
+afterEach(() => setShortlistStorage(undefined));
+
+describe('the flat, named as a link names it', () => {
+  it('is the place and the flat, nothing of the view', () => {
+    const s = demoFlat();
+    const key = flatKey(s)!;
+    const p = readParams(`?${key}`);
+    expect(p).toMatchObject({ postal: '121440', storey: 25, side: 328, type: s.option!.flatType, layout: s.candidate!.template.id, mirror: false });
+    expect(key).not.toMatch(/lens|m=|month|walk|wall/);
+    s.lens = 'sun';
+    s.scrub(600);
+    expect(flatKey(s)).toBe(key);
+  });
+
+  it('changes with the storey, the side, the type and the mirror', () => {
+    const s = demoFlat();
+    const keys = new Set([flatKey(s)]);
+    s.setStorey(12);
+    keys.add(flatKey(s));
+    s.setMirrored(true);
+    keys.add(flatKey(s));
+    s.chooseSide(s.sides.find((f) => Math.round(f.bearing) !== 328)!, 0.5);
+    keys.add(flatKey(s));
+    expect(keys.size).toBe(4);
+  });
+
+  it('is nothing for a flat with no side chosen yet', () => {
+    const s = new Session();
+    s.arrive(lookupDemo(), {});
+    expect(flatKey(s)).toBeNull();
+  });
+
+  it('names the typical flat by the way it is turned', () => {
+    expect(flatKey(new Session({ bearing: 40 }))).toBe('facing=40');
+  });
+});
+
+describe('saving', () => {
+  it('saves the flat on screen and takes it off again', () => {
+    const s = demoFlat();
+    expect(shortlist.has(s)).toBe(false);
+    shortlist.toggle(s);
+    expect(shortlist.has(s)).toBe(true);
+    expect(shortlist.list).toHaveLength(1);
+    shortlist.toggle(s);
+    expect(shortlist.has(s)).toBe(false);
+    expect(shortlist.list).toHaveLength(0);
+  });
+
+  it('keeps the list on the device, newest first, and reads it back', () => {
+    shortlist.toggle(demoFlat(25));
+    shortlist.toggle(demoFlat(10));
+    expect(JSON.parse(store.data.get('blk:shortlist')!).v).toBe(1);
+    shortlist.load();
+    expect(shortlist.list.map((x) => x.storey)).toEqual([10, 25]);
+  });
+
+  it('never breaks when the store refuses or is missing', () => {
+    const refusing: StorageLike = {
+      getItem: () => {
+        throw new Error('blocked');
+      },
+      setItem: () => {
+        throw new Error('full');
+      },
+      removeItem: () => {}
+    };
+    for (const st of [refusing, null]) {
+      setShortlistStorage(st);
+      shortlist.load();
+      const s = demoFlat();
+      shortlist.toggle(s);
+      expect(shortlist.has(s)).toBe(true);
+      shortlist.toggle(s);
+      expect(shortlist.has(s)).toBe(false);
+    }
+  });
+
+  it('ignores a store it cannot read', () => {
+    for (const raw of [null, '', 'not json', '{"v":2,"list":[]}', '{"v":1,"list":[{"key":1}]}', '[]']) {
+      expect(readStore(raw)).toEqual({ list: [], last: null });
+    }
+  });
+});
+
+describe('what a saved flat keeps', () => {
+  it('keeps the address, the flat, the price and the block’s records', () => {
+    const s = demoFlat();
+    s.asking = 905000;
+    const saved = savedOf(s, { now: 1 })!;
+    const demo = lookupDemo();
+    const sales = demo.resales.data.recent.filter((r) => r.flatType === saved.flatType);
+    expect(saved.place).toMatchObject({ postal: '121440', blk: '440A', road: demo.hit.road });
+    expect(saved).toMatchObject({ storey: 25, asking: 905000, savedAt: 1, seenAt: 1, mirrored: false });
+    expect(saved.lastSale).toEqual(sales[0] ? { price: sales[0].price, month: sales[0].month, storeys: sales[0].storeyRange, area: sales[0].floorArea } : null);
+    expect(saved.leaseStart).toBe(demo.resales.data.leaseStart);
+    expect(saved.completed).toBe(demo.facts.data.yearCompleted);
+    expect(saved.facing).toEqual({ deg: s.facing.deg, point: s.facing.point });
+    expect(saved.sun?.placed).toBe(true);
+  });
+
+  it('works out the living room’s afternoon sun from the session’s year', () => {
+    const s = demoFlat();
+    const saved = savedOf(s)!;
+    const living = s.plan.rooms.find((r) => /living/i.test(r.name))!.id;
+    expect(saved.sun).toEqual(afternoonOf(s.year, living, true));
+  });
+
+  it('opens again as the same flat', () => {
+    const s = demoFlat(18);
+    s.setMirrored(true);
+    s.asking = 880000;
+    const saved = savedOf(s)!;
+    const again = arrivalOf(saved)!;
+    expect(again.hit.postal).toBe('121440');
+    const t = new Session();
+    t.arrive(lookupDemo(), again.want);
+    t.stage = 'explore';
+    expect(flatKey(t)).toBe(saved.key);
+    expect(t.asking).toBe(880000);
+  });
+
+  it('has no way back to the typical flat by address', () => {
+    expect(arrivalOf(savedOf(new Session({ bearing: 40 }))!)).toBeNull();
+  });
+});
+
+describe('the last flat looked at', () => {
+  it('is the flat on screen on a real block, kept on the device', () => {
+    const s = demoFlat();
+    shortlist.seen(s);
+    expect(shortlist.last?.key).toBe(flatKey(s));
+    shortlist.load();
+    expect(shortlist.last?.storey).toBe(25);
+  });
+
+  it('is not the typical flat, nor a flat between stages', () => {
+    shortlist.seen(Object.assign(new Session(), { stage: 'explore' as const }));
+    const s = demoFlat();
+    s.stage = 'entering';
+    shortlist.seen(s);
+    expect(shortlist.last).toBeNull();
+  });
+
+  it('brings a saved flat up to date when it is looked at again', () => {
+    const s = demoFlat();
+    shortlist.toggle(s);
+    s.asking = 999000;
+    shortlist.refresh(s, flatKey(s)!);
+    expect(shortlist.list[0].asking).toBe(999000);
+  });
+});
+
+describe('the lease and the sun, worked out', () => {
+  it('counts the lease left from the year it began', () => {
+    expect(leaseLeft(2015, new Date('2026-11-28'))).toBe(88);
+    expect(leaseLeft(1979, new Date('2026-11-28'))).toBe(52);
+    expect(leaseLeft(1900, new Date('2026-11-28'))).toBe(0);
+  });
+
+  it('counts only direct sun after 1 pm, month by month', () => {
+    const day = (month: number, spans: [number, number][]): DaySun =>
+      ({ date: { year: 2026, month, day: 21 }, step: 5, rooms: [{ room: 'living', spans, reach: 2000, shaded: [], minutes: 0, lost: 0, guess: month === 6 }], sun: [], shade: [], peak: null, calm: null }) as DaySun;
+    const year = Array.from({ length: 12 }, (_, m) => day(m, m >= 3 && m <= 7 ? [[8 * 60, 9 * 60], [15 * 60, 15 * 60 + 20 * (m - 2)]] : [[8 * 60, 10 * 60]]));
+    expect(afternoonOf(year, 'living', true)).toEqual({ months: [3, 4, 5, 6, 7], most: 100, month: 7, placed: true, guess: true });
+    expect(afternoonOf(year, 'bedroom', true)).toBeNull();
+    expect(afternoonOf(year, null, true)).toBeNull();
+  });
+});

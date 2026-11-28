@@ -1,22 +1,23 @@
 /**
- * Snapshot of Blk 440A CLEMENTI AVE 3 (postal 121440), taken 2026-11-18.
- * Written by scripts/build-demo.mjs from OneMap, data.gov.sg and the block
- * index; do not edit by hand, run `npm run demo`. src/lib/data/demo.ts turns
- * it into the same typed results the live lookups return.
+ * Snapshot of Blk 440A CLEMENTI AVE 3 (postal 121440), taken 2026-11-28.
+ * Written by scripts/build-demo.mjs from data.gov.sg and the block index;
+ * do not edit by hand, run `npm run demo`. src/lib/data/demo.ts turns it
+ * into the same typed results the live lookups return.
  *
  * Contains information from HDB Property Information, Resale flat prices based on
- * registration date from Jan-2017 onwards and HDB Existing Building accessed on 18 November 2026
+ * registration date from Jan-2017 onwards and HDB Existing Building accessed on 28 November 2026
  * from data.gov.sg which is made available under the terms of the Singapore Open
  * Data Licence version 1.0 https://data.gov.sg/open-data-licence. Addresses and
- * streets from OneMap.
+ * streets from the block index's address list, built from those datasets.
  */
 
+import type { Address } from './addresses';
 import type { Shard } from './shard';
 
-export const SNAPSHOT_TAKEN = "2026-11-18T05:31:33.895Z";
+export const SNAPSHOT_TAKEN = "2026-11-28T09:26:22.023Z";
 
-/** The OneMap result for the address, as OneMap returned it. */
-export const SNAPSHOT_HIT: Record<string, string> = {"BLK_NO":"440A","ROAD_NAME":"CLEMENTI AVENUE 3","BUILDING":"ANANIAS CENTRE (CLEMENTI)","ADDRESS":"440A CLEMENTI AVENUE 3 ANANIAS CENTRE (CLEMENTI) SINGAPORE 121440","POSTAL":"121440","LATITUDE":"1.315998673983866","LONGITUDE":"103.7641976249758"};
+/** The block's entry in the address list (public/blocks/addresses.json), as `searchAddress` finds it on the device. */
+export const SNAPSHOT_ADDRESS: Address = {"postal":"121440","blk":"440A","street":"CLEMENTI AVE 3","lat":1.31593,"lng":103.76404};
 
 /** The block's row in HDB Property Information, as data.gov.sg returned it. */
 export const SNAPSHOT_FACTS: Record<string, string> = {"blk_no":"440A","street":"CLEMENTI AVE 3","max_floor_lvl":"30","year_completed":"2017","residential":"Y","commercial":"N","market_hawker":"N","miscellaneous":"Y","multistorey_carpark":"N","precinct_pavilion":"N","bldg_contract_town":"CL","total_dwelling_units":"208","1room_sold":"0","2room_sold":"54","3room_sold":"102","4room_sold":"52","5room_sold":"0","exec_sold":"0","multigen_sold":"0","studio_apartment_sold":"0","1room_rental":"0","2room_rental":"0","3room_rental":"0","other_room_rental":"0"};
@@ -80,24 +81,25 @@ export const SNAPSHOT_SHARD: Shard = {
 };
 
 /**
- * How tall each of those neighbours is: its postal code, its road as OneMap
- * names it, then its row in HDB Property Information as data.gov.sg returned
- * it, in `columns` order; empty after the road where HDB has no row.
+ * How tall each of those neighbours is: its postal code, its street as the
+ * address list has it, then its row in HDB Property Information as
+ * data.gov.sg returned it, in `columns` order; empty after the street where
+ * HDB has no row.
  */
 export const SNAPSHOT_HEIGHTS = {
   columns: ["postal","road","blk_no","street","max_floor_lvl","residential","commercial","market_hawker","multistorey_carpark","precinct_pavilion"],
   rows: [
-    ["120319","CLEMENTI AVENUE 4","319","CLEMENTI AVE 4","10","Y","N","N","N","N"],
-    ["120320","CLEMENTI AVENUE 4","320","CLEMENTI AVE 4","10","Y","Y","N","N","N"],
-    ["120439","CLEMENTI AVENUE 3","439","CLEMENTI AVE 3","1","N","N","N","N","Y"],
-    ["120440","CLEMENTI AVENUE 3","440","CLEMENTI AVE 3","3","N","N","N","Y","N"],
-    ["120441","COMMONWEALTH AVENUE WEST","441","C'WEALTH AVE WEST","7","N","N","N","N","N"],
-    ["120442","CLEMENTI AVENUE 3","442","CLEMENTI AVE 3","4","Y","Y","N","N","N"],
-    ["120443","CLEMENTI AVENUE 3","443","CLEMENTI AVE 3","2","Y","Y","N","N","N"],
-    ["121318","CLEMENTI AVENUE 4","318A","CLEMENTI AVE 4","2","N","N","N","Y","N"],
-    ["121441","CLEMENTI AVENUE 3","441A","CLEMENTI AVE 3","40","Y","Y","N","N","N"],
-    ["122440","CLEMENTI AVENUE 3","440B","CLEMENTI AVE 3","40","Y","N","N","N","N"],
-    ["122441","CLEMENTI AVENUE 3","441B","CLEMENTI AVE 3","40","Y","N","N","N","N"],
-    ["123440","CLEMENTI AVENUE 3","440C","CLEMENTI AVE 3","40","Y","N","N","N","N"]
+    ["120319","CLEMENTI AVE 4","319","CLEMENTI AVE 4","10","Y","N","N","N","N"],
+    ["120320","CLEMENTI AVE 4","320","CLEMENTI AVE 4","10","Y","Y","N","N","N"],
+    ["120439","CLEMENTI AVE 3","439","CLEMENTI AVE 3","1","N","N","N","N","Y"],
+    ["120440","CLEMENTI AVE 3","440","CLEMENTI AVE 3","3","N","N","N","Y","N"],
+    ["120441","C'WEALTH AVE WEST","441","C'WEALTH AVE WEST","7","N","N","N","N","N"],
+    ["120442","CLEMENTI AVE 3","442","CLEMENTI AVE 3","4","Y","Y","N","N","N"],
+    ["120443","CLEMENTI AVE 3","443","CLEMENTI AVE 3","2","Y","Y","N","N","N"],
+    ["121318","CLEMENTI AVE 4","318A","CLEMENTI AVE 4","2","N","N","N","Y","N"],
+    ["121441","CLEMENTI AVE 3","441A","CLEMENTI AVE 3","40","Y","Y","N","N","N"],
+    ["122440","CLEMENTI AVE 3","440B","CLEMENTI AVE 3","40","Y","N","N","N","N"],
+    ["122441","CLEMENTI AVE 3","441B","CLEMENTI AVE 3","40","Y","N","N","N","N"],
+    ["123440","CLEMENTI AVE 3","440C","CLEMENTI AVE 3","40","Y","N","N","N","N"]
   ]
 };

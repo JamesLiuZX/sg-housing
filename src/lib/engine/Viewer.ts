@@ -4,14 +4,16 @@ import { facadeFacing } from '../data/facades';
 import type { Facade } from '../data/types';
 import { mainFacade } from '../plan/facing';
 import { frameOf, pointInPoly } from '../plan/geometry';
+import { MIRRORED } from '../plan/mirror';
 import type { Plan, Wall } from '../plan/types';
 import type { PathPoint, Sun } from '../sg/solar';
 import { Settle, type Quality, type SampleLights } from './accumulate';
 import { buildFlat, type Built, type RoomAnchor } from './build';
 import { BOUNCE_SCALE } from './field';
 import type { GroundKind } from './ground';
-import { PAL, STUB, col, cutTop, installToneMapping, makeUniforms, type Uniforms } from './materials';
+import { GONE_Y, PAL, STUB, col, cutTop, installToneMapping, makeUniforms, type Uniforms } from './materials';
 import { Nav, type P2 } from './nav';
+import { WallMarks } from './opened';
 import { Outdoors } from './outdoors';
 import { placeSite, type Unit } from './placement';
 import { FloorMirror } from './reflection';
@@ -45,6 +47,8 @@ export interface Hooks {
   frame?: () => void;
   mode?: (m: Mode) => void;
   wall?: (wall: Wall | null) => void;
+  /** The walls taken down to try the flat without them (removeWall), by id, each time the list changes. */
+  removed?: (ids: string[]) => void;
   /** day: 0 night to 1 full daylight. gold: 1 at the horizon, 0 with the sun high. */
   atmosphere?: (day: number, gold: number) => void;
   /** Block mode: the person dragged the marked storey to n (they own the band; it has already moved). */
@@ -73,6 +77,11 @@ const SUN = 11;
 const LAMP = 4.2;
 /** Seconds for a wall to fold down or stand back up as the camera moves round. */
 const CUT_TIME = 0.4;
+/** Seconds for a wall the Rules lens takes down to go into the floor, and to stand back up. */
+const GONE_TIME = 1.15;
+const BACK_TIME = 0.8;
+/** How tall a wall taken down still is to a tap, metres: its outline on the floor can be picked, to put it back. */
+const GONE_PICK = 0.03;
 /** Shadow-filter step in metres. The visible penumbra of a sun patch is about two and a half steps. */
 const SOFT_STEP = 0.016;
 /** How far outside the compass ring its N, E, S, W letters stand, metres. */
@@ -113,6 +122,14 @@ const OUTSIDE_TIME = 0.9;
 const WALK_HAZE = 0.42;
 const WALK_HAZE_NEAR = 50;
 const WALK_HAZE_FAR = 700;
+/**
+ * Haze on the block stage at its full strength, after dark and by day. By day
+ * it is toward the pale page, so it is kept lighter, or the neighbours and the
+ * map under them wash out to paper; after dark it is toward a dark page, and
+ * the lit windows want it.
+ */
+const STAGE_HAZE_NIGHT = 0.6;
+const STAGE_HAZE_DAY = 0.3;
 /** How far round the flat its own block is left out, seen from inside: clear of the outer walls, slabs and ledges. Metres. */
 const HIDE_MARGIN = 0.4;
 /** Width of the edge of a block's shadow seen from inside, metres. */
@@ -366,6 +383,10 @@ export class Viewer {
   private ptr: { id: number; x: number; y: number; lx: number; ly: number; t: number; moved: boolean } | null = null;
   private ring: THREE.Mesh;
   private highlight: { group: THREE.Group; wall: number; h: number } | null = null;
+  /** Walls taken down to try the flat without them (removeWall), by id, in the order they went. */
+  private gone: string[] = [];
+  /** Their outlines on the floor, made for the flat on show when first needed. */
+  private marks: WallMarks | null = null;
   private ro: ResizeObserver;
 
   // ── Block stage state ──
@@ -1559,7 +1580,7 @@ export class Viewer {
     const c = this.fogColour;
     const k = this.outsideK;
     if (k <= 0) {
-      u.uFog.value.set(c.r, c.g, c.b, 0.6);
+      u.uFog.value.set(c.r, c.g, c.b, lerp(STAGE_HAZE_NIGHT, STAGE_HAZE_DAY, this.u.uDay.value));
       u.uFogAt.value.set(0, 0, 0);
       u.uFogRange.value.set(...STAGE_HAZE);
       return;
@@ -2039,6 +2060,39 @@ export class Viewer {
   }
 
   /**
+   * The picture on screen as a still, for sharing. Once it has settled (or
+   * after `wait` ms, whatever is on screen then), the frame is drawn once more
+   * and copied in the same task, because the canvas keeps nothing once a frame
+   * has been shown. Only the part of the screen the model is framed in, inside
+   * the insets, is kept, at the canvas's own pixel density. Where nothing is
+   * drawn it stays transparent, as on screen, where the page's sky shows
+   * through. Null once disposed, or if the canvas cannot be read.
+   */
+  async snapshot(opts: { wait?: number } = {}): Promise<HTMLCanvasElement | null> {
+    await Promise.race([this.settled(), new Promise((done) => setTimeout(done, opts.wait ?? 15000))]);
+    if (this.disposed) return null;
+    // The settled picture (or the blend on its way there), else the single pass, back on the canvas for the copy.
+    if (this.settle.busy || this.settle.done) this.settle.show();
+    else this.drawFast();
+    const k = this.renderer.getPixelRatio();
+    const W = this.canvas.width;
+    const H = this.canvas.height;
+    const x = Math.min(W - 1, Math.max(0, Math.round(this.padX * k)));
+    const y = Math.min(H - 1, Math.max(0, Math.round(this.padTop * k)));
+    const w = W - x;
+    const h = Math.max(1, Math.round(H - this.pad * k) - y);
+    const out = document.createElement('canvas');
+    out.width = w;
+    out.height = h;
+    try {
+      out.getContext('2d')?.drawImage(this.canvas, x, y, w, h, 0, 0, w, h);
+    } catch {
+      return null;
+    }
+    return out;
+  }
+
+  /**
    * Replaces the flat with another layout, or its mirror, in place: in the
    * dollhouse, on the block stage, or before the opening. The bearing, sun,
    * site, storey and unit stay; the block moves round the new flat's window
@@ -2061,6 +2115,7 @@ export class Viewer {
     this.built = buildFlat(plan, this.u, this.renderer.capabilities.getMaxAnisotropy(), this.mirror.uniforms);
     this.anchors = this.built.anchors;
     this.nav = new Nav(this.built.plan, this.built.toWorld);
+    this.carryGone(old.plan);
     this.scene.add(this.built.root);
     this.adoptFlat();
     if (this.mode !== 'plan') {
@@ -2709,8 +2764,12 @@ export class Viewer {
     return this.lit;
   }
 
-  /** How tall a wall is drawn right now, metres, with any cut applied. */
-  private wallTop = (i: number): number => cutTop(this.u.uCut.value[i], this.u.uCutSpan.value);
+  /** How tall a wall is drawn right now, metres, with any cut applied. A wall taken down is its outline, which a tap still finds. */
+  private wallTop = (i: number): number => {
+    const top = cutTop(this.u.uCut.value[i], this.u.uCutSpan.value);
+    const g = this.u.uGone.value[i];
+    return g > 0 ? Math.max(GONE_PICK, top + (GONE_Y - top) * g * g * (3 - 2 * g)) : top;
+  };
 
   private tap(clientX: number, clientY: number): void {
     if (this.flying) return;
@@ -2776,6 +2835,102 @@ export class Viewer {
     const hl = this.highlight;
     if (!hl) return;
     hl.group.scale.y = Math.min(hl.h, this.wallTop(hl.wall)) + 0.025;
+    // Down with its wall, then gone: a wall taken down is marked by its dashed outline alone.
+    hl.group.visible = this.u.uGone.value[hl.wall] < 0.98;
+  }
+
+  // ── Trying the flat without a wall ────────────────────────────────────────
+
+  /** Walls taken down to try the flat without them, by id, in the order they went. */
+  get removed(): string[] {
+    return [...this.gone];
+  }
+
+  /** How tall a wall of the flat stands right now, metres, cut or taken down as it is drawn: for captions pinned to its top. */
+  wallHeight(id: string): number {
+    const i = this.current.walls.findIndex((w) => w.id === id);
+    return i < 0 ? 0 : Math.min((this.current.walls[i].h ?? this.current.height) / 1000, this.wallTop(i));
+  }
+
+  /**
+   * Takes a wall down, to try the flat without it: the wall lowers into the
+   * floor, its shadow with it, and its outline is traced dashed on the floor
+   * where it stood, and stays. Walking goes through the gap. Several can be
+   * down at once. Any wall of the flat but a parapet: what HDB allows is for
+   * the interface to decide (sg/rules.ts). `instant` skips the motion.
+   */
+  removeWall(id: string, opts: { instant?: boolean } = {}): void {
+    const i = this.current.walls.findIndex((w) => w.id === id);
+    if (i < 0 || this.current.walls[i].kind === 'parapet' || this.gone.includes(id)) return;
+    this.gone = [...this.gone, id];
+    this.lowerWall(i, 1, !!opts.instant);
+    this.goneChanged();
+  }
+
+  /** Stands a wall that was taken down back up. */
+  restoreWall(id: string, opts: { instant?: boolean } = {}): void {
+    const i = this.current.walls.findIndex((w) => w.id === id);
+    if (i < 0 || !this.gone.includes(id)) return;
+    this.gone = this.gone.filter((g) => g !== id);
+    this.lowerWall(i, 0, !!opts.instant);
+    this.goneChanged();
+  }
+
+  /** Stands every wall that was taken down back up, together. */
+  restoreWalls(opts: { instant?: boolean } = {}): void {
+    if (!this.gone.length) return;
+    const ids = this.gone;
+    this.gone = [];
+    for (const id of ids) {
+      const i = this.current.walls.findIndex((w) => w.id === id);
+      if (i >= 0) this.lowerWall(i, 0, !!opts.instant);
+    }
+    this.goneChanged();
+  }
+
+  /** Moves wall i toward taken down (1) or standing (0). Its outline is traced over the second half of the way down. */
+  private lowerWall(i: number, to: number, instant: boolean): void {
+    const gone = this.u.uGone.value;
+    const from = gone[i];
+    const set = (v: number) => {
+      gone[i] = v;
+      if (!this.marks) {
+        this.marks = new WallMarks(this.current.walls, this.built.toWorld);
+        this.built.root.add(this.marks.group);
+      }
+      this.marks.show(i, smooth(0.35, 1, v));
+      this.fitHighlight();
+      this.dirty = true;
+      this.shadowDirty = true;
+    };
+    if (instant || from === to) {
+      this.tweens.kill(`gone${i}`);
+      set(to);
+      return;
+    }
+    void this.tweens.run(`gone${i}`, to ? GONE_TIME : BACK_TIME, (k) => set(lerp(from, to, k)), { ease: to ? ease.inOut : ease.out });
+  }
+
+  /** The way round the flat, and the interface, once walls have gone or come back. */
+  private goneChanged(): void {
+    const out = new Set(this.gone);
+    const plan = this.built.plan;
+    this.nav = new Nav(out.size ? { ...plan, walls: plan.walls.filter((w) => !out.has(w.id)) } : plan, this.built.toWorld);
+    this.hooks.removed?.([...this.gone]);
+  }
+
+  /**
+   * For a flat just built in place of `from`: the walls that were down stay
+   * down if it is the same layout the other way round (a mirror keeps its
+   * walls' ids), and otherwise all stand. Their outlines went with the old flat.
+   */
+  private carryGone(from: Plan): void {
+    this.marks = null;
+    const ids = this.gone;
+    this.gone = [];
+    const base = (id: string) => id.replace(MIRRORED, '');
+    if (base(from.id) === base(this.current.id)) for (const id of ids) this.removeWall(id, { instant: true });
+    if (this.gone.length !== ids.length) this.hooks.removed?.([...this.gone]);
   }
 
   // ── Overlay support ───────────────────────────────────────────────────────
@@ -2977,6 +3132,7 @@ export class Viewer {
     const hide: THREE.Object3D[] = [...this.built.under, this.compass, this.ring];
     if (this.site) hide.push(this.site.root);
     if (this.highlight) hide.push(this.highlight.group);
+    if (this.marks) hide.push(this.marks.group);
     if (this.mirror.render(this.renderer, this.scene, this.camera, hide)) u.uBlkMirrorOn.value = on;
   }
 
