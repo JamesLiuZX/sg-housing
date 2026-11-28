@@ -126,10 +126,28 @@ export type Layout = { candidate: Candidate; missing: null } | { candidate: null
 export function layoutFor(option: FlatOption, lookup: BlockLookup | null, library: Template[] = templates): Layout {
   const missing = noLayout(option.flatType, option.model, library);
   if (missing) return { candidate: null, missing };
+  const [best] = rankedLayouts(option, lookup, library);
+  return { candidate: best, missing: null };
+}
+
+/** Every layout in the library for a flat type in a block, best first, each with its own fit, on the facts layoutFor uses. */
+export function rankedLayouts(option: FlatOption, lookup: BlockLookup | null, library: Template[] = templates): Candidate[] {
   const facts = ok(lookup?.facts);
   const block = ok(lookup?.block);
   const leaseStart = ok(lookup?.resales)?.leaseStart ?? (facts?.yearCompleted || undefined);
   const form = block ? blockForm(block.footprint, facts?.storeys || null) : undefined;
-  const [best] = pickTemplates({ flatType: option.flatType, model: option.model, areaSqm: option.areaSqm, leaseStart, form }, library);
-  return { candidate: best, missing: null };
+  return pickTemplates({ flatType: option.flatType, model: option.model, areaSqm: option.areaSqm, leaseStart, form }, library);
+}
+
+/**
+ * The layout a link names, if it may stand in for this flat type in this
+ * block: the library's own pick for it, or a layout that fits it well (one of
+ * this type drawn for its model, size and era). Anything else is not kept, so
+ * a link cannot dress a flat in a plan it cannot have and call it typical.
+ */
+export function keptLayout(id: string, option: FlatOption, lookup: BlockLookup | null, library: Template[] = templates): Candidate | null {
+  if (noLayout(option.flatType, option.model, library)) return null;
+  const ranked = rankedLayouts(option, lookup, library);
+  const at = ranked.findIndex((c) => c.template.id === id);
+  return at === 0 || (at > 0 && ranked[at].fit === 'good') ? ranked[at] : null;
 }

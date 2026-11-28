@@ -1,7 +1,7 @@
 import { clearAreaSqm, clearPoly, frameOf, pointInPoly, wallOnEdge } from '../plan/geometry';
 import type { Plan, Pt, Room } from '../plan/types';
 import type { RoomSun } from '../sg/solar';
-import { PIN_PARTITION } from '../sg/rules';
+import { PIN_PARTITION, joinedNames, type Joined } from '../sg/rules';
 import { MONTHS, clockRange, sqft } from './format';
 import { labelPoint, mainWindow, openingPoint } from './scene';
 
@@ -112,7 +112,7 @@ function partition(plan: Plan, room: Room): { mid: Pt; into: Pt; len: number } |
 }
 
 /** The facts worth pinning in a room, most useful first. */
-export function roomPins(plan: Plan, roomId: string, sun: RoomSun | undefined, month: number): Pin[] {
+export function roomPins(plan: Plan, roomId: string, sun: RoomSun | undefined, month: number, joined: Joined | null = null): Pin[] {
   const room = plan.rooms.find((r) => r.id === roomId);
   if (!room) return [];
   const pins: Pin[] = [];
@@ -138,14 +138,12 @@ export function roomPins(plan: Plan, roomId: string, sun: RoomSun | undefined, m
   const sides = clearSides(plan, room);
   const [lx, ly] = labelPoint(room);
   const floor: Pt = view?.window && view.inward ? [view.window[0] + view.inward[0] * FLOOR_AHEAD, view.window[1] + view.inward[1] * FLOOR_AHEAD] : [lx, ly];
-  pins.push({
-    kind: 'size',
-    x: floor[0],
-    y: floor[1],
-    h: 0.02,
-    text: sides ? `${sides} · ${area.toFixed(1)} m²` : `${area.toFixed(1)} m²`,
-    sub: `${sqft(area)} sq ft, wall to wall`
-  });
+  // With a wall taken down, the floor is the space the rooms now make together, as the Rules lens gives it.
+  pins.push(
+    joined
+      ? { kind: 'size', x: floor[0], y: floor[1], h: 0.02, text: `${joined.areaSqm.toFixed(1)} m²`, sub: `${sqft(joined.areaSqm)} sq ft, ${joinedNames(joined)} as one space` }
+      : { kind: 'size', x: floor[0], y: floor[1], h: 0.02, text: sides ? `${sides} · ${area.toFixed(1)} m²` : `${area.toFixed(1)} m²`, sub: `${sqft(area)} sq ft, wall to wall` }
+  );
 
   const p = partition(plan, room);
   if (p) pins.push({ kind: 'wall', x: p.mid[0], y: p.mid[1], h: 1.55, text: PIN_PARTITION.text, sub: PIN_PARTITION.sub });

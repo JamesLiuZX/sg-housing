@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import type { Wall } from '../plan/types';
   import { CAVEAT, FOR_REAL, OLDER_NOTE, canTry, flatAge, joinedNames, joinedSpace, legendFor, verdictFor, wallLength, wallPlace } from '../sg/rules';
   import type { Session } from './session.svelte';
@@ -36,10 +37,30 @@
   const legend = $derived(legendFor(session.plan, age));
   const downCount = $derived(session.removed.length);
 
+  /** The panel, the step button of the key, and the verdict's Next: where focus goes when the one it was on is replaced. */
+  let panel = $state<HTMLElement>();
+  let stepper = $state<HTMLButtonElement>();
+  let next = $state<HTMLButtonElement>();
+
+  /** After a change that replaces the control in use, focus goes to `to`, if it was inside the panel (a keyboard). */
+  function refocus(to: () => HTMLElement | undefined): void {
+    const inside = !!panel && panel.contains(document.activeElement);
+    if (inside) void tick().then(() => to()?.focus());
+  }
+
   function step(by: number): void {
     const i = wall ? walls.findIndex((w) => w.id === wall.id) : by > 0 ? -1 : 0;
+    if (!wall) refocus(() => next);
     onselect(walls[(i + by + walls.length) % walls.length]);
   }
+
+  function close(): void {
+    refocus(() => stepper);
+    onclear();
+  }
+
+  /** The verdict, spoken once each time it changes, from one live region that stays. */
+  const said = $derived(wall && verdict ? `${verdict.title}. ${verdict.answer}.` : '');
 
   function toggle(): void {
     if (!wall || !canTry(wall)) return;
@@ -51,33 +72,35 @@
   let inner = $state(0);
 
   function onkey(e: KeyboardEvent): void {
-    if (e.key === 'Escape' && wall && !session.sheet) onclear();
+    if (e.key === 'Escape' && wall && !session.sheet && !e.defaultPrevented) close();
   }
 </script>
 
 <svelte:window onkeydown={onkey} />
 
-<section class="rules glass" aria-label="What HDB allows">
+<section class="rules glass" aria-label="What HDB allows" bind:this={panel}>
+  <p class="visually-hidden" aria-live="polite">{said}</p>
   <div class="body" style:height={inner ? `${inner}px` : null}>
     <div class="inner" bind:clientHeight={inner}>
       {#if wall && verdict}
-        {#key wall.id}
-          <article class="verdict" aria-live="polite">
-            <header>
-              <h2>{verdict.title}</h2>
-              <div class="tools">
-                <button class="icon" onclick={() => step(-1)} aria-label="Previous wall">
-                  <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M11 4 6 9l5 5" /></svg>
-                </button>
-                <button class="icon" onclick={() => step(1)} aria-label="Next wall">
-                  <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="m7 4 5 5-5 5" /></svg>
-                </button>
-                <button class="icon" onclick={onclear} aria-label="Close">
-                  <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="m4.5 4.5 9 9m0-9-9 9" /></svg>
-                </button>
-              </div>
-            </header>
-
+        <article class="verdict">
+          <!-- The tools stay the same buttons from wall to wall, so a keyboard keeps its place on them. -->
+          <header>
+            {#key wall.id}<h2>{verdict.title}</h2>{/key}
+            <div class="tools">
+              <button class="icon" onclick={() => step(-1)} aria-label="Previous wall">
+                <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M11 4 6 9l5 5" /></svg>
+              </button>
+              <button class="icon" bind:this={next} onclick={() => step(1)} aria-label="Next wall">
+                <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="m7 4 5 5-5 5" /></svg>
+              </button>
+              <button class="icon" onclick={close} aria-label="Close">
+                <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="m4.5 4.5 9 9m0-9-9 9" /></svg>
+              </button>
+            </div>
+          </header>
+          {#key wall.id}
+          <div class="said">
             {#key down}
               <p class="where">
                 {#if joined}
@@ -136,12 +159,13 @@
               </button>
             </div>
             <p class="caveat">{CAVEAT}</p>
-          </article>
-        {/key}
+          </div>
+          {/key}
+        </article>
       {:else}
         <div class="prompt">
           <p>Tap a wall to see what HDB allows.</p>
-          <button class="icon" onclick={() => step(1)} aria-label="Show the walls one by one" title="Step through the walls">
+          <button class="icon" bind:this={stepper} onclick={() => step(1)} aria-label="Show the walls one by one" title="Step through the walls">
             <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="m7 4 5 5-5 5" /></svg>
           </button>
         </div>
@@ -224,7 +248,9 @@
   }
 
   /* ── A wall ── */
-  .verdict {
+  /* Each wall's title and words rise in; the tools beside the title stay where they are. */
+  .said,
+  h2 {
     animation: rise-in 380ms var(--ease-out) both;
   }
   header {

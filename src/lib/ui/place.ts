@@ -72,13 +72,33 @@ export function storeyRange(range: string): [number, number] | null {
   return m ? [Number(m[1]), Number(m[2])] : null;
 }
 
-/** The highest storey a block is known to have: its facts, or else the top of its highest resale range. */
+/** The block's height as HDB's property record gives it; null when the record did not load or gives none. */
 export function storeysOf(lookup: BlockLookup | null): number | null {
   const facts = ok(lookup?.facts);
-  if (facts && facts.storeys > 0) return facts.storeys;
-  let top = 0;
-  for (const s of ok(lookup?.resales)?.recent ?? []) top = Math.max(top, storeyRange(s.storeyRange)?.[1] ?? 0);
-  return top || null;
+  return facts && facts.storeys > 0 ? facts.storeys : null;
+}
+
+/**
+ * The fewest storeys the block's resales show it has: the bottom of its
+ * highest published range. Ranges come in threes (46 TO 48), so the top of
+ * the highest can run past the roof of a 47-storey block. Null with no resales.
+ */
+export function storeysAtLeast(lookup: BlockLookup | null): number | null {
+  const r = ok(lookup?.resales);
+  let low = 0;
+  for (const s of r?.sales ?? r?.recent ?? []) low = Math.max(low, storeyRange(s.storeyRange)?.[0] ?? 0);
+  return low || null;
+}
+
+/** Whether HDB's records give the block's flat types (its resales, or its unit mix), so a type they leave out is not there. */
+export function typesOnRecord(lookup: BlockLookup | null): boolean {
+  return !!ok(lookup?.resales)?.layouts.length || !!ok(lookup?.facts)?.units.some((u) => u.type !== 'OTHER');
+}
+
+/** HDB's published range of three storeys that a storey is in: 1 to 3, 4 to 6, and so on. */
+export function threeOf(storey: number): [number, number] {
+  const a = Math.floor((Math.max(1, Math.round(storey)) - 1) / 3) * 3 + 1;
+  return [a, a + 2];
 }
 
 /** Recent resales whose storey range contains this storey, newest first. */

@@ -15,7 +15,23 @@
    * number and the two actions across the top, the flat and the standing
    * line hung under the number. On a wide screen it is one line.
    */
-  let { session, onback }: { session: Session; onback: (() => void) | null } = $props();
+  let {
+    session,
+    onback,
+    bottom = $bindable(0)
+  }: {
+    session: Session;
+    onback: (() => void) | null;
+    /** Where the bar ends, px from the top of the screen: the model is framed below it. */
+    bottom?: number;
+  } = $props();
+
+  let bar = $state<HTMLElement>();
+  let barH = $state(0);
+  $effect(() => {
+    void barH;
+    bottom = bar ? Math.round(bar.offsetTop + bar.offsetHeight) : 0;
+  });
 
   const hit = $derived(session.place?.hit ?? null);
   const plan = $derived(session.plan);
@@ -28,14 +44,16 @@
   /** A few blocks have no street on record; the line then ends with the layout. */
   const road = $derived(hit?.road ? roadName(hit.road) : '');
   const saved = $derived(shortlist.has(session));
+  /** A flat in a block goes back to its block; the typical flat, which has none, to the search. */
+  const backWords = $derived(session.place ? 'Back to block' : 'Back to search');
 </script>
 
 <!-- data-avoid: room labels keep clear of it. -->
-<header class="bar" class:back={!!onback} data-avoid>
+<header class="bar" class:back={!!onback} data-avoid bind:this={bar} bind:clientHeight={barH}>
   {#if onback}
-    <button class="out glass" onclick={onback} aria-label="Back to block">
+    <button class="out glass" onclick={onback} aria-label={backWords}>
       <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M11 4 6 9l5 5" /></svg>
-      <span class="word">Back to block</span>
+      <span class="word">{backWords}</span>
     </button>
   {/if}
   {#if hit}
@@ -59,12 +77,14 @@
   </p>
   <!-- A standing disclosure. It stays on screen in every state. -->
   <p class="model"><Disclosure {session} /></p>
-  <!-- What you can do with the flat on screen: keep it, or send it. -->
+  <!-- What you can do with the flat on screen: keep it (a flat in a block, which a shortlist compares), or send it. -->
   <div class="acts">
-    <button class="act glass" class:on={saved} aria-pressed={saved} aria-label={saved ? 'Remove from shortlist' : 'Save to shortlist'} onclick={() => shortlist.toggle(session)}>
-      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M4.5 2.5h9v13L9 12l-4.5 3.5v-13Z" /></svg>
-      <span class="word" aria-hidden="true">{saved ? 'Saved' : 'Save'}</span>
-    </button>
+    {#if hit}
+      <button class="act glass" class:on={saved} aria-pressed={saved} aria-label={saved ? 'Remove from shortlist' : 'Save to shortlist'} onclick={() => shortlist.toggle(session)}>
+        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M4.5 2.5h9v13L9 12l-4.5 3.5v-13Z" /></svg>
+        <span class="word" aria-hidden="true">{saved ? 'Saved' : 'Save'}</span>
+      </button>
+    {/if}
     <button class="act glass" aria-label="Share this flat" aria-haspopup="dialog" onclick={() => (session.sheet = 'share')}>
       <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 11.5V2.5M5.5 5.5 9 2l3.5 3.5M3.5 9.5v5h11v-5" /></svg>
       <span class="word" aria-hidden="true">Share</span>

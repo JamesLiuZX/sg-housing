@@ -23,8 +23,11 @@ export interface Asked {
   source?: { by: string; via?: string; href: string; asOf?: string; note?: string };
 }
 
-/** CEA's statement that agents must say when listing photos were enhanced or generated (research brief, section 6). */
-const CEA_AI = 'https://www.singaporelawwatch.sg/Headlines/property-agents-must-use-ai-in-responsible-way-that-does-not-mislead-consumers-forum';
+/**
+ * The Minister for Trade and Industry's written reply in Parliament (25 Feb 2026) on AI-made images in
+ * advertisements: CEA's Code of Ethics requires agents' marketing materials to represent the property accurately.
+ */
+const CEA_AI = 'https://www.meti.gov.sg/newsroom/written-reply-to-pqs-on-regulations-for-advertisements-that-make-false-claims-by-using-ai-generated-images/';
 
 /** "Sep 2026" for a timestamp. */
 function asOf(ms: number): string {
@@ -172,8 +175,8 @@ export function questionsFor(session: Session, now: Date = new Date()): Asked[] 
   // ── The photos ──
   out.push({
     id: 'photos',
-    text: 'Have any of the listing photos been edited, decluttered or virtually staged? I understand CEA asks agents to say so.',
-    source: { by: 'CEA', via: 'Singapore Law Watch', href: CEA_AI, asOf: 'Dec 2025', note: 'AI-enhanced images must be disclosed' }
+    text: 'Have any of the listing photos been edited, decluttered or virtually staged? I understand CEA requires listings to represent the flat accurately.',
+    source: { by: 'CEA', via: "MTI's reply in Parliament", href: CEA_AI, asOf: '25 Feb 2026', note: 'marketing materials must represent the property accurately' }
   });
   return out;
 }

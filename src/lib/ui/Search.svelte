@@ -222,9 +222,10 @@
       if (!hits.length) return;
       e.preventDefault();
       const n = hits.length;
-      // On a list that opens upward, up moves away from the field just as down does on one below.
+      // On a list that opens upward, up moves away from the field just as down does on one below. The first press, either
+      // way, takes the best match: the first in the list's own order, the one Enter would open.
       const away = (e.key === 'ArrowDown') !== above;
-      active = active < 0 ? (away ? 0 : n - 1) : (active + (away ? 1 : -1) + n) % n;
+      active = active < 0 ? 0 : (active + (away ? 1 : -1) + n) % n;
     } else if (e.key === 'Enter') {
       e.preventDefault();
       if (hits[active]) take(hits[active]);
@@ -250,6 +251,11 @@
     changed();
     input?.focus();
   }
+
+  /** The blocks found, said for a screen reader once they are listed. */
+  const found = $derived(
+    open && !busy ? `${hits.length} ${hits.length === 1 ? 'block matches' : 'blocks match'}. Use the up and down arrow keys to choose one, and Enter to open it.` : ''
+  );
 
   /** The one sentence under the field, if there is one to say. */
   const note = $derived.by((): { text: string; tone: 'quiet' | 'warn' } | null => {
@@ -368,6 +374,8 @@
       {#key note.text}<span class="say">{note.text}</span>{/key}
     {/if}
   </p>
+  <!-- What a screen reader hears when blocks are found: how many, and how to choose one. The list itself says it to the eye. -->
+  <p class="visually-hidden" aria-live="polite">{found}</p>
 </div>
 
 <style>
@@ -480,6 +488,14 @@
     }
     to {
       transform: translateX(280%);
+    }
+  }
+  /* With less motion asked for, the line stands still the width of the field: still at work, not running. */
+  @media (prefers-reduced-motion: reduce) {
+    .progress::after {
+      animation: none;
+      width: 100%;
+      opacity: 0.5;
     }
   }
 

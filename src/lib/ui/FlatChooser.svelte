@@ -64,6 +64,10 @@
 
   <div class="row">
     <p class="fit">
+      {#if session.absent}
+        <!-- A type asked for (a link, a listing, typed text) that the records do not list here: the usual one is chosen instead. -->
+        <span class="absent">HDB's records list no {typeWords(session.absent).toLowerCase()} flats in this block.</span>
+      {/if}
       {#if missing}
         <strong>Blk has no layout for this flat type yet.</strong> {missing}
       {:else if good}
@@ -189,6 +193,11 @@
   }
   .fit strong {
     font-weight: 600;
+    color: var(--ink);
+  }
+  /* Its own line above the layout's. */
+  .absent {
+    display: block;
     color: var(--ink);
   }
   .why {

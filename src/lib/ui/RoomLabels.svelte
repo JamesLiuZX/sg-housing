@@ -343,11 +343,13 @@
     /* Arrive one after another once the camera has settled. */
     animation: rise-in 520ms var(--ease-out) both;
     animation-delay: calc(380ms + var(--i) * 45ms);
-    /* A paper halo, so the words read over floor, furniture and shadow alike. */
+    /* A paper halo, dense near the letters, so the words hold 4.5:1 over floor, furniture and shadow alike. */
     text-shadow:
+      0 0 1px var(--surface),
       0 0 2px var(--surface),
       0 0 4px var(--surface),
-      0 0 8px rgb(var(--surface-rgb) / 0.9);
+      0 0 8px var(--surface),
+      0 0 14px rgb(var(--surface-rgb) / 0.9);
     transition: transform 240ms var(--spring-snappy);
   }
   @media (hover: hover) {
@@ -378,7 +380,8 @@
     padding-top: 1px;
     font-size: 11px;
     line-height: 1.2;
-    color: var(--ink-2);
+    /* Full ink: on the model, behind only a halo, the softer ink falls under 4.5:1. Smaller and lighter than the name. */
+    color: var(--ink);
     white-space: nowrap;
     transition: opacity 200ms var(--ease-out);
   }
@@ -388,7 +391,7 @@
     transition: none;
   }
   .meta .num {
-    font-size: 10.5px;
+    font-size: 11px;
   }
 
   /* Small rooms: the short name, lighter. */
@@ -401,10 +404,10 @@
   .small .name {
     font-size: 11px;
     font-weight: 500;
-    color: var(--ink-2);
+    color: var(--ink);
   }
   .small .meta {
-    font-size: 10px;
+    font-size: 11px;
   }
 
   /* Sun lens: rooms with direct sun this minute carry the sun colour. */
@@ -424,7 +427,7 @@
   }
   .lit .meta {
     color: var(--sun-ink);
-    font-weight: 500;
+    font-weight: 600;
   }
 
   /* A phone has room for every room but not every word: agents' short names, square metres only, small rooms named only. */

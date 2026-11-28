@@ -137,6 +137,19 @@ export class FloorMirror {
     return true;
   }
 
+  /**
+   * Asks three for the programs of these objects as this pass draws them,
+   * into its own buffer and without the screen's tone map, ahead of the
+   * first frame that needs them: otherwise they compile on that frame.
+   */
+  compile(renderer: THREE.WebGLRenderer, objects: THREE.Object3D[], camera: THREE.Camera, scene: THREE.Scene): void {
+    const target = this.ensure(renderer);
+    const before = renderer.getRenderTarget();
+    renderer.setRenderTarget(target);
+    for (const o of objects) renderer.compile(o, camera, scene);
+    renderer.setRenderTarget(before);
+  }
+
   /** The buffers, made for the canvas as it is now: half its size each way. */
   private ensure(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
     const buf = renderer.getDrawingBufferSize(this.buf);

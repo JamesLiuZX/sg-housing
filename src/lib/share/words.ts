@@ -222,7 +222,9 @@ export function messageFor(session: Session, url: string): string {
     : `A ${lower(typicalName(session))}, ${session.plan.areaSqm} m²${session.lens === 'sun' ? `; ${facingWords(session, true)}` : ''}.`;
   let what: string;
   if (session.lens === 'sun') {
-    what = sunDayWords(session);
+    // The rooms are a typical layout's, so their sun is too; the typical flat has said what it is already.
+    const day = sunDayWords(session);
+    what = place ? `In a typical layout of this flat type, ${day.charAt(0).toLowerCase()}${day.slice(1)}` : day;
   } else if (session.lens === 'rules') {
     const w = session.wall ? wallWords(session, session.wall) : null;
     what = w

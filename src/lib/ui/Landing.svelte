@@ -71,7 +71,7 @@
     <p class="tag num" style="--i:0">TYPICAL 4-ROOM BTO · 93 m²</p>
     <h1 class="mark" style="--i:1" aria-label="Blk">BLK</h1>
     <p class="line" style="--i:2">A showflat for every flat.</p>
-    <p class="say" style="--i:3">Walk it at true scale. See where the real sun falls. Know which walls can go.</p>
+    <p class="say" style="--i:3">Walk it at true scale. See where the sun falls, and what HDB’s rules say about each wall.</p>
   </div>
   <div class="go" style="--i:4">
     <!-- The list opens upward on any screen, into the room the words leave, so it never runs off the bottom. -->

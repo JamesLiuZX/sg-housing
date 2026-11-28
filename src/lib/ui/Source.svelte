@@ -30,9 +30,12 @@
   const name = $derived(via ? `${by} via ${via}` : by);
 </script>
 
+<!-- The dot is for the eye; a screen reader hears a comma, so "28 Nov 2026" and the note are not run together. -->
 <p class="source">
   Source:
-  {#if href}<a {href} target="_blank" rel="noopener noreferrer">{name}</a>{:else}{name}{/if}{#if asOf}<span aria-hidden="true"> · </span>{asOf}{/if}{#if note}<span aria-hidden="true"> · </span>{note}{/if}
+  {#if href}<a {href} target="_blank" rel="noopener noreferrer">{name}</a>{:else}{name}{/if}{#if asOf}<span aria-hidden="true">{' · '}</span><span class="visually-hidden">, </span>{asOf}{/if}{#if note}<span
+      aria-hidden="true">{' · '}</span
+    ><span class="visually-hidden">, </span>{note}{/if}
 </p>
 
 <style>

@@ -287,8 +287,11 @@ a {
 }
 
 /*
- * Reduced motion: everything still arrives, nothing travels. The engine's
- * opening sequence is skipped in App.svelte for the same reason.
+ * Reduced motion: everything still arrives, nothing travels. A loop runs once
+ * and stops, rather than being redrawn at a random point every frame; the
+ * loops that say "at work" (the tap ring, the search line, the picture being
+ * made) have still states of their own. The engine's opening, push and walk
+ * flights are skipped in App.svelte and the engine for the same reason.
  */
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -296,6 +299,7 @@ a {
   *::after {
     animation-duration: 1ms !important;
     animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 1ms !important;
     transition-delay: 0ms !important;
   }

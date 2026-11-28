@@ -237,6 +237,13 @@
       transform: translateX(100%);
     }
   }
+  /* With less motion asked for, the frame says it is being made by a still veil, not a sweep. */
+  @media (prefers-reduced-motion: reduce) {
+    .wait.drawing::after {
+      animation: none;
+      background: rgb(var(--surface-rgb) / 0.3);
+    }
+  }
 
   .message {
     font-size: 13px;

@@ -87,7 +87,7 @@
           {#if found.query.kind === 'number'}
             No salesperson with registration number <span class="num">{found.query.registration}</span> is in CEA's register as published on data.gov.sg, which lists
             registrations in force. Check the number with the agent, or on CEA's own register.
-          {:else}
+          {:else if found.query.kind === 'name'}
             No registered salesperson's name has all of “{found.query.words}”. Try fewer words, or the registration number.
           {/if}
         </p>

@@ -8,7 +8,9 @@
   import { nearby } from './nearby.svelte';
   import NearbyPins from './NearbyPins.svelte';
   import { facingWords, factsLine, roadName, storeyTag } from './place';
+  import { askAgain, failed, troubleWords } from './records';
   import type { Session } from './session.svelte';
+  import Source from './Source.svelte';
   import StoreyReadout from './StoreyReadout.svelte';
   import StoreyScrubber from './StoreyScrubber.svelte';
   import SunPill from './SunPill.svelte';
@@ -62,6 +64,24 @@
   const hit = $derived(session.place?.hit);
   const facts = $derived(factsLine(session.facts));
   const source = $derived(session.facts?.source ?? null);
+  /** When HDB's property record was read, for its Source line. */
+  const read = $derived.by(() => {
+    const f = session.place?.facts;
+    return f?.status === 'ok' ? new Date(f.fetchedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  });
+  /** The property record did not load (or has no entry for the block): the height drawn is a stand-in, and the band says so. */
+  const record = $derived(session.place?.facts ?? null);
+  const unknown = $derived(!!record && record.status !== 'ok');
+  let asking = $state(false);
+  /** Asks data.gov.sg again for what did not load, keeping the storey, the side and the flat chosen. */
+  async function again(): Promise<void> {
+    const p = session.place;
+    if (!p || asking) return;
+    asking = true;
+    const next = await askAgain(p);
+    asking = false;
+    session.refresh(next);
+  }
   const faces = $derived(session.facade ? facingWords(session.facade.bearing) : null);
   const mapOn = $derived(session.ground === 'map');
 
@@ -90,12 +110,21 @@
       <h1 class="blk" aria-label="Block {hit?.blk}">Blk {hit?.blk}</h1>
       <p class="road">{hit ? roadName(hit.road) : ''}</p>
       {#if facts.length}
+        <!-- Separated for the eye by a dot, for a screen reader by a comma, so "completed 2017, 208 flats" is not heard as one number. -->
         <p class="facts">
-          {#each facts as f, i (f)}{#if i}<span class="dot" aria-hidden="true">{' · '}</span>{/if}<span>{f}</span>{/each}
-          {#if source}
-            <a class="src" href={source.url} target="_blank" rel="noopener" aria-label="Source: {source.name}, data.gov.sg (opens in a new tab)">
-              <svg width="11" height="11" viewBox="0 0 11 11" aria-hidden="true"><path d="M3.5 2.5h5v5M8.5 2.5l-6 6" /></svg>
-            </a>
+          {#each facts as f, i (f)}{#if i}<span class="dot" aria-hidden="true">{' · '}</span><span class="visually-hidden">, </span>{/if}<span>{f}</span>{/each}
+        </p>
+        {#if source}
+          <div class="src"><Source by="HDB" via="data.gov.sg" href={source.url} asOf={read ? `read ${read}` : undefined} /></div>
+        {/if}
+      {:else if unknown}
+        <!-- No record of the block's height: the model's is a stand-in, and that is said where the height would be. -->
+        <p class="facts unknown">
+          {#if record?.status === 'not-found'}
+            HDB's property record has no entry for this block, so its height is not known: it is drawn {session.storeys} storeys high.
+          {:else}
+            HDB's property record did not load ({troubleWords(record)}), so the height is not known: it is drawn {session.storeys} storeys high.
+            {#if failed(record)}<button class="again" onclick={again} disabled={asking}>{asking ? 'Asking data.gov.sg' : 'Try again'}</button>{/if}
           {/if}
         </p>
       {/if}
@@ -184,7 +213,7 @@
     </div>
     <!-- The scale stops above the switches on the ground, so the price riding its thumb never lands on them. -->
     <div class="scale" style:top="{top + 8}px" style:bottom="{bottom + 10 + groundH + 6}px" data-avoid><StoreyScrubber {session} tag /></div>
-    <div class="dock" bind:clientHeight={bottom} data-avoid>
+    <div class="dock" style:--band="{top}px" bind:clientHeight={bottom} data-avoid>
       <SunPill {session} />
       <div class="sheet glass">
         <FlatChooser {session} />
@@ -290,12 +319,14 @@
     display: contents;
   }
   .who:not(.big) .road,
-  .who:not(.big) .facts {
+  .who:not(.big) .facts,
+  .who:not(.big) .src {
     grid-column: 1 / -1;
     padding-left: 2px;
   }
   .back,
-  .src {
+  .src,
+  .again {
     pointer-events: auto;
   }
   .back {
@@ -313,8 +344,7 @@
   .back:active {
     transform: scale(0.94);
   }
-  .back path,
-  .src path {
+  .back path {
     fill: none;
     stroke: currentColor;
     stroke-width: 1.7;
@@ -330,7 +360,8 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    font: 700 44px/0.82 var(--font-mark);
+    /* The number shrinks on a narrow phone (320 px, or a zoomed one) before it is cut: "BLK 440A" whole at 320 px. */
+    font: 700 clamp(30px, calc(28.5vw - 58px), 44px) / 0.82 var(--font-mark);
     letter-spacing: 0;
     text-transform: uppercase;
     white-space: nowrap;
@@ -356,24 +387,33 @@
   .dot {
     white-space: pre;
   }
-  .src {
-    position: relative;
-    display: inline-grid;
-    place-items: center;
-    width: 22px;
-    height: 18px;
-    margin: -4px 0;
-    vertical-align: middle;
-    color: var(--ink-2);
+  /* The facts' source, directly under them, in the words every Source line uses. */
+  .src :global(.source) {
+    margin-top: 1px;
+    font-size: 10.5px;
   }
-  /* 44 px to the finger round an 11 px mark, over the space round it, without moving a word. */
-  .src::before {
+  .big .src :global(.source) {
+    font-size: 11px;
+  }
+  /* No record of the height: said in the facts' place, with the way to ask again. */
+  .unknown {
+    max-width: 44ch;
+  }
+  .again {
+    position: relative;
+    margin-left: 2px;
+    font-weight: 600;
+    color: var(--ink);
+    text-decoration: underline;
+    text-decoration-color: var(--ink-3);
+    text-underline-offset: 2px;
+    text-shadow: none;
+  }
+  /* 44 px to the finger over the words round it. */
+  .again::before {
     content: '';
     position: absolute;
-    inset: -13px -11px;
-  }
-  .src path {
-    stroke-width: 1.4;
+    inset: -14px -8px;
   }
   .disclose {
     margin-top: 8px;
@@ -523,7 +563,15 @@
     flex-direction: column;
     gap: 8px;
     padding: 0 calc(var(--gutter) + var(--safe-r)) calc(var(--gutter) + var(--safe-b)) calc(var(--gutter) + var(--safe-l));
+    /* Never taller than the room under the band (a zoomed page, a short screen): it scrolls rather than cover the block's name. */
+    max-height: calc(100dvh - var(--band, 0px) - 8px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
     animation: rise-in 640ms var(--ease-out) 180ms both;
+  }
+  .dock::-webkit-scrollbar {
+    display: none;
   }
   .sheet {
     display: flex;
@@ -608,6 +656,14 @@
     to {
       opacity: 0;
       transform: scale(1.6);
+    }
+  }
+  /* With less motion asked for, the ring a finger leaves is drawn still. */
+  @media (prefers-reduced-motion: reduce) {
+    .tap::after {
+      animation: none;
+      opacity: 0.55;
+      transform: scale(1.1);
     }
   }
 

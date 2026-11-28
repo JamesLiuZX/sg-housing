@@ -422,7 +422,9 @@ export class Settle {
     if (!lit || mat.userData.blkDome) return;
     mat.userData.blkDome = true;
     this.mats.add(mat);
-    this.ready = false;
+    // A compile already on its way did not include this material: it must not be the one that says all is ready.
+    this.ready = this.preparing = false;
+    this.generation++;
     mat.addEventListener('dispose', () => this.mats.delete(mat));
     const before = mat.onBeforeCompile;
     // A material left with three's default key is keyed by its compile hook's source, which is about to change.
@@ -484,6 +486,21 @@ export class Settle {
       setTimeout(check, 30);
     };
     check();
+  }
+
+  /**
+   * Runs `compile` with the lit materials keyed for the dome's programs, or
+   * for their own, as `dome` says, then keys them back as they were: for
+   * asking three ahead of time for the programs of a state that a later frame
+   * will draw, so that frame does not stall on them.
+   */
+  compileAs(dome: boolean, compile: () => void): void {
+    const was = this.domeOn;
+    this.domeOn = dome;
+    for (const m of this.mats) m.needsUpdate = true;
+    compile();
+    this.domeOn = was;
+    for (const m of this.mats) m.needsUpdate = true;
   }
 
   /** The lights for sample k (from 1): the sun within its disc round `sun`, and the dome within its cone. */

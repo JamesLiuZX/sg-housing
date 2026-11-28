@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { blockResales, RESALE_SOURCE, type Resale } from '../../data';
+  import { RESALE_SOURCE, type Resale } from '../../data';
   import type { Viewer } from '../../engine/Viewer';
   import { monthYear, roadName, sqmText, storeyRange, storeyTag, typeWords } from '../place';
   import {
@@ -21,6 +21,7 @@
     typeSales,
     yearsMonths
   } from '../sales';
+  import { askAgain, troubleWords } from '../records';
   import type { Session } from '../session.svelte';
   import Source from '../Source.svelte';
 
@@ -37,7 +38,7 @@
   let { session }: { session: Session; viewer: Viewer | null } = $props();
 
   /** HDB's and CPF's own pages on what the lease left means. */
-  const HDB_LOAN = 'https://www.hdb.gov.sg/residential/buying-a-flat/understanding-your-eligibility-and-housing-loan-options/housing-loan-options/housing-loan-from-hdb';
+  const HDB_LOAN = 'https://www.hdb.gov.sg/buying-a-flat/flat-grant-and-loan-eligibility/housing-loan/housing-loan-from-hdb';
   const CPF_LEASE = 'https://www.cpf.gov.sg/service/article/how-much-cpf-savings-can-i-use-to-buy-a-property-if-its-lease-does-not-cover-the-youngest-buyer-to-age-95';
   /** HDB's published resale record begins here. */
   const FIRST = '2017-01';
@@ -56,6 +57,8 @@
   const flatType = $derived(picked ?? session.option?.flatType ?? types[0]?.type ?? null);
   const kind = $derived(flatType ? typeWords(flatType) : 'flat');
   const sales = $derived(typeSales(resales, flatType));
+  /** The flat's size for comparing like with like: the chosen type's usual area in the block, as the block stage chose it; else the sale's own most common. */
+  const area = $derived(flatType && flatType === session.option?.flatType ? (session.option?.areaSqm ?? null) : null);
 
   const storey = $derived(session.storey);
   /** The published range of storeys the chosen storey is in: from the record where a sale was on it, else HDB's threes. */
@@ -149,13 +152,14 @@
 
   // ── When the record did not load ──
   let retrying = $state(false);
+  /** Asks again for what failed (this record, and the block's own if it failed too), keeping the flat chosen. */
   async function retry(): Promise<void> {
-    const h = hit;
-    if (!h || retrying) return;
+    const p = session.place;
+    if (!p || retrying) return;
     retrying = true;
-    const r = await blockResales(h.blk, h.road);
+    const again = await askAgain(p);
     retrying = false;
-    if (r.status !== 'aborted' && session.place && session.place.hit === h) session.place = { ...session.place, resales: r };
+    session.refresh(again);
   }
 </script>
 
@@ -165,7 +169,7 @@
   {/if}
 
   {#if !result || result.status === 'unavailable' || result.status === 'aborted'}
-    <p class="said">HDB's resale record for this block did not load: data.gov.sg did not answer in time.</p>
+    <p class="said">HDB's resale record for this block did not load: {troubleWords(result)}.</p>
     <button class="again" onclick={retry} disabled={retrying}>{retrying ? 'Asking data.gov.sg' : 'Try again'}</button>
   {:else if result.status === 'not-found'}
     <p class="said">HDB's resale record has no block at this address.</p>
@@ -264,7 +268,7 @@
           {#if !askOk}
             Type the price in dollars, as 448,000 or 448k.
           {:else if session.asking && flatType}
-            {askingSentence(session.asking, sales, storey, flatType)}
+            {askingSentence(session.asking, sales, storey, flatType, area)}
           {/if}
         </p>
       </section>

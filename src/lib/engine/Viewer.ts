@@ -184,7 +184,10 @@ interface Orbit {
   r: number;
   theta: number;
   phi: number;
+  /** The insets this end is framed for, CSS pixels: bottom, left and top. The push carries them across with the camera. */
   pad: number;
+  left: number;
+  top: number;
 }
 
 /** The two ends of the opening sequence. */
@@ -224,6 +227,11 @@ const SKY_INSIDE = 1.6;
 
 /** Fill from the side the model is first seen from, so faces at right angles read apart in the shade. */
 const FILL_DIR = new THREE.Vector3(Math.sin(25 * DEG) * Math.cos(50 * DEG), Math.sin(50 * DEG), Math.cos(25 * DEG) * Math.cos(50 * DEG));
+
+/** Whether the person has asked for less motion: moves that are not needed to follow what happens are then made at once. */
+function reducedMotion(): boolean {
+  return !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+}
 
 function sunColour(altitude: number, out: THREE.Color): THREE.Color {
   const a = altitude / DEG;
@@ -354,6 +362,18 @@ export class Viewer {
   /** Walking, how far the optical axis sits above the middle of the frame, as a share of its height: the lens's shift (walkLens). */
   private lensLift = 0;
   private flying = false;
+  /**
+   * Counts the walk's flights in and out. A flight that ends, landed or cut
+   * short, acts only while it is still the latest: a flight back the other
+   * way, or leaving the walk at once, has taken the camera from it.
+   */
+  private flight = 0;
+  /** The lens was framed again while a walk flight had the camera: done once the flight out lands. */
+  private queuedFrame = false;
+  /** A room strip jump asked for while the walk-in was still flying: taken as soon as it lands. */
+  private queuedWalk: { at: { x: number; y: number }; lookAt?: { x: number; y: number } } | null = null;
+  /** Where the insets' own ease (setInsets) is taking them, while it runs. */
+  private padGoal = { bottom: 0, left: 0, top: 0 };
   private introRunning = false;
   private dirty = true;
   private shadowDirty = true;
@@ -433,6 +453,14 @@ export class Viewer {
   /** The floor's reflection, drawn before each fast frame while walking. */
   private mirror: FloorMirror;
   private dprQuery: MediaQueryList | null = null;
+  /**
+   * What a change replaced, let go only once the next frame has drawn what
+   * replaced it (warm): until then its materials hold the very programs the
+   * new ones take over, shadow passes included, so three compiles none again.
+   */
+  private retired: (() => void)[] = [];
+  /** The walk's programs have been asked for, for the flat and site on show (warmWalk). */
+  private walkWarm = false;
 
   constructor(canvas: HTMLCanvasElement, plan: Plan, hooks: Hooks = {}) {
     this.canvas = canvas;
@@ -597,14 +625,18 @@ export class Viewer {
 
   /** Compass ring and sun dome, drawn in a frame where -Z is true north, sized to the flat. */
   private buildCompass(): void {
-    for (const o of [...this.compass.children]) {
-      this.compass.remove(o);
-      const m = o as THREE.Mesh;
-      m.geometry.dispose();
-      const mat = m.material as THREE.Material & { map?: THREE.Texture | null };
-      mat.map?.dispose();
-      mat.dispose();
-    }
+    const old = [...this.compass.children];
+    for (const o of old) this.compass.remove(o);
+    // Let go once the new ones have been drawn, so they take over the same programs (retired).
+    this.retired.push(() => {
+      for (const o of old) {
+        const m = o as THREE.Mesh;
+        m.geometry.dispose();
+        const mat = m.material as THREE.Material & { map?: THREE.Texture | null };
+        mat.map?.dispose();
+        mat.dispose();
+      }
+    });
     this.compassMats = [];
     const ink = 0x6b675f;
     const track = <T extends THREE.Material & { opacity: number }>(mat: T, base: number): T => {
@@ -878,11 +910,14 @@ export class Viewer {
       this.setOrbit(a.theta, a.phi, this.fit(a.theta, a.phi, 0.8));
       return;
     }
-    // The sun's controls are tall on a phone, so its dome is framed again for the room they leave.
-    if (this.lens === 'sun' && this.mode === 'doll') {
+    // The sun's controls are tall on a phone, so its dome is framed again for the room they leave. Not while
+    // the walk flies back out: it lands on the view it left from, framed for these controls, and the insets
+    // ease back alongside it.
+    if (this.lens === 'sun' && this.mode === 'doll' && !this.flying) {
       this.reframe(bottom, left, 0.5, top);
       return;
     }
+    this.padGoal = { bottom, left, top };
     void this.tweens.run('pad', 0.5, (k) => {
       this.pad = lerp(b0, bottom, k);
       this.padX = lerp(l0, left, k);
@@ -1021,20 +1056,25 @@ export class Viewer {
     this.controls.maxDistance = Math.max(d * 1.7, sun * 1.25);
   }
 
-  /** Skips the opening sequence and lands on the finished model. For shared links and for tests. */
-  jump(bottom = 0): void {
+  /**
+   * Skips the opening sequence and lands on the finished model, framed for
+   * the flat's insets: `bottom`, and `top` where a header takes the top of
+   * the screen. For shared links, reduced motion and tests.
+   */
+  jump(bottom = 0, top = 0): void {
+    this.leaveWalkNow();
     // From the block, skipping the push-in lands where it would have ended.
     if (this.mode === 'block' && this.site) {
       this.tweens.kill('push');
       this.pushHold = null;
       if (!this.unit) this.setUnit(this.defaultUnit());
-      const p = this.pushPlan(bottom, true);
+      const p = this.pushPlan(bottom, true, top);
       this.beginPush(p);
       this.pushAt(p, PUSH_TIME);
       this.arriveFlat(p);
       return;
     }
-    for (const tag of ['draw', 'intro', 'camera', 'pop']) this.tweens.kill(tag);
+    for (const tag of ['draw', 'intro', 'camera', 'pop', 'pad']) this.tweens.kill(tag);
     this.introRunning = false;
     this.u.uDraw.value = 1;
     this.u.uRise.value = 1;
@@ -1044,6 +1084,7 @@ export class Viewer {
     this.sunGain = 1;
     this.pad = bottom;
     this.padX = 0;
+    this.padTop = top;
     this.applyView();
     const to = this.dollAngles();
     const f = this.lensFraming(to.theta, to.phi);
@@ -1171,7 +1212,18 @@ export class Viewer {
    * except that the sun lens swings round to see the day's arc side on, and,
    * until the person turns the view, toward the sun's side as it drops.
    */
-  private reframe(pad = this.pad, padX = this.padX, dur = 0.9, top = this.padTop): void {
+  private reframe(bottom?: number, left?: number, dur = 0.9, above?: number): void {
+    // A walk flight has the camera: the flight out frames again once it lands. A push owns it outright.
+    if (this.flying) {
+      if (this.mode === 'doll' && !this.pushing) this.queuedFrame = true;
+      return;
+    }
+    // Insets still easing to new values go on there with the camera, in this one move.
+    const goal = this.tweens.has('pad') ? this.padGoal : null;
+    this.tweens.kill('pad');
+    const pad = bottom ?? goal?.bottom ?? this.pad;
+    const padX = left ?? goal?.left ?? this.padX;
+    const top = above ?? goal?.top ?? this.padTop;
     const off = this.camera.position.clone().sub(this.controls.target);
     const sph = new THREE.Spherical().setFromVector3(off);
     const theta0 = sph.theta;
@@ -1546,14 +1598,10 @@ export class Viewer {
     (site.faint.material as THREE.LineBasicMaterial).opacity = 0.22;
     this.setGhost(0);
     site.solid.castShadow = !on;
-    const mat = site.solid.material as THREE.Material;
-    mat.side = on ? THREE.DoubleSide : THREE.FrontSide;
-    mat.needsUpdate = true;
+    this.insideStates(site, on);
     // From inside, the ground runs on to the horizon, solid, instead of fading into the page as the table does.
     site.far.visible = on;
     const ground = site.ground.material as THREE.MeshLambertMaterial;
-    ground.transparent = !on;
-    ground.depthWrite = on;
     ground.color.set(on ? PLATE_INSIDE : PLATE);
     const r = site.radius;
     if (on) u.uRim.value.set(site.groundReach * 2, site.groundReach * 2 + 1);
@@ -1568,6 +1616,39 @@ export class Viewer {
       u.uSiteShadowOn.value = 0;
     }
     this.siteShadowDirty = this.shadowDirty = true;
+  }
+
+  /**
+   * The site's materials as seen from inside, where its walls show both faces
+   * and the ground is solid, or as on the stage. Each is a program of its own.
+   */
+  private insideStates(site: SiteModel, on: boolean): void {
+    const mat = site.solid.material as THREE.Material;
+    mat.side = on ? THREE.DoubleSide : THREE.FrontSide;
+    mat.needsUpdate = true;
+    const ground = site.ground.material as THREE.MeshLambertMaterial;
+    ground.transparent = !on;
+    ground.depthWrite = on;
+    ground.needsUpdate = true;
+  }
+
+  /**
+   * Asks three, once the dollhouse is still, for the programs walking will
+   * need: the flat and the sky as the floor's mirror draws them, into its own
+   * buffer, and the site as it is seen from inside, for the fast picture and
+   * the settled one. Otherwise they compile on the walk's first frames, in the
+   * middle of the flight in. Once for each flat and site built.
+   */
+  private warmWalk(): void {
+    this.walkWarm = true;
+    const r = this.renderer;
+    // The mirror is drawn with the fast picture, never with the settled one's dome.
+    this.settle.compileAs(false, () => this.mirror.compile(r, [this.built.root, this.outdoors.sky], this.camera, this.scene));
+    const site = this.site;
+    if (!site) return;
+    this.insideStates(site, true);
+    for (const dome of [false, true]) this.settle.compileAs(dome, () => r.compile(site.root, this.camera, this.scene));
+    this.insideStates(site, false);
   }
 
   /**
@@ -1623,14 +1704,21 @@ export class Viewer {
   /**
    * Walks in from the dollhouse: to `at` (plan mm, the front door when left
    * out), facing `lookAt`. With `now`, there is no flight in and the view out
-   * is clear at once, as for reduced motion and screenshots.
+   * is clear at once, as for screenshots; left out, that follows the person's
+   * reduced-motion setting.
    */
   async enterWalk(at?: { x: number; y: number }, lookAt?: { x: number; y: number }, opts: { now?: boolean } = {}): Promise<void> {
     if (this.mode !== 'doll') return;
-    this.saved = { pos: this.camera.position.clone(), target: this.controls.target.clone() };
+    // Asked for before the dollhouse was ever still: the walk's programs now, before anything moves, not mid-flight.
+    if (!this.walkWarm) this.warmWalk();
+    // Turned back in while still flying out, the walk keeps the dollhouse view it first left from.
+    this.saved = this.saved && this.flying ? this.saved : { pos: this.camera.position.clone(), target: this.controls.target.clone() };
+    const id = ++this.flight;
+    this.queuedFrame = false;
+    this.queuedWalk = null;
     this.controls.enabled = false;
     this.orbitLive = false;
-    this.tweens.kill('camera');
+    for (const tag of ['camera', 'pad', 'look']) this.tweens.kill(tag);
     this.mode = 'walk';
     this.hooks.mode?.('walk');
     this.select(null);
@@ -1659,11 +1747,12 @@ export class Viewer {
     const lens = walkLens(this.w, this.h);
     const f1 = lens.fov;
     this.camera.near = 0.06;
-    if (opts.now) {
+    if (opts.now ?? reducedMotion()) {
       // Inside, every wall stands; with no flight there is no time for the cut ones to rise.
       this.u.uCut.value.fill(0);
       this.cutWant.fill(0);
       this.fitHighlight();
+      this.flying = false;
       this.camera.fov = f1;
       this.pad = 0;
       this.padTop = 0;
@@ -1696,17 +1785,37 @@ export class Viewer {
       },
       { ease: ease.inOutQuart }
     );
+    // Cut short by the flight back out, or by leaving the walk at once, the landing is not this flight's to make.
+    if (id !== this.flight) return;
     this.flying = false;
     this.syncWalkCamera();
     // Only now, under a closed ceiling, can the block stand round the flat without hiding it.
-    if (this.mode === 'walk') void this.tweens.run('outside', OUTSIDE_TIME, (k) => this.setOutside(k), { ease: ease.out });
+    void this.tweens.run('outside', OUTSIDE_TIME, (k) => this.setOutside(k), { ease: ease.out });
+    // A room chosen in the strip on the way in is walked to now.
+    this.takeQueuedWalk();
   }
 
-  async exitWalk(): Promise<void> {
+  private takeQueuedWalk(): void {
+    const next = this.queuedWalk;
+    this.queuedWalk = null;
+    if (next) this.walkTo(next.at, next.lookAt);
+  }
+
+  /**
+   * Back out of the walk to the dollhouse view it left from. With `now`, at
+   * once; left out, that follows the person's reduced-motion setting.
+   */
+  async exitWalk(opts: { now?: boolean } = {}): Promise<void> {
     if (this.mode !== 'walk' || !this.saved) return;
     const saved = this.saved;
+    const id = ++this.flight;
     this.walk.route = null;
     this.walk.keys.clear();
+    this.queuedWalk = null;
+    if (opts.now ?? reducedMotion()) {
+      this.endWalk(saved);
+      return;
+    }
     const p0 = this.camera.position.clone();
     const q0 = this.camera.quaternion.clone();
     const f0 = this.camera.fov;
@@ -1718,8 +1827,7 @@ export class Viewer {
     this.mode = 'doll';
     this.hooks.mode?.('doll');
     this.flying = true;
-    this.tweens.kill('outside');
-    this.tweens.kill('level');
+    for (const tag of ['outside', 'level', 'look']) this.tweens.kill(tag);
     const out0 = this.outsideK;
     await this.tweens.run(
       'camera',
@@ -1738,15 +1846,46 @@ export class Viewer {
       },
       { ease: ease.inOutQuart }
     );
+    // Landed or cut short, the walk ends whole here, unless a flight back in or leaving at once has taken over.
+    if (id !== this.flight) return;
+    const again = this.queuedFrame;
+    this.endWalk(saved);
+    if (again) this.reframe();
+  }
+
+  /**
+   * The walk over, whatever stage its flight out had reached: the view out
+   * closed, the ceiling off, the studio's light, the lens of a model on a
+   * table, the camera on the dollhouse view the walk left from, the orbit back.
+   */
+  private endWalk(saved: { pos: THREE.Vector3; target: THREE.Vector3 }): void {
+    for (const tag of ['camera', 'outside', 'level', 'look']) this.tweens.kill(tag);
+    this.setOutside(0);
+    this.walk.route = null;
+    this.walk.keys.clear();
+    this.queuedWalk = null;
+    this.queuedFrame = false;
     this.flying = false;
+    this.lensLift = 0;
+    this.camera.position.copy(saved.pos);
+    this.camera.fov = DOLL_FOV;
     this.camera.near = 0.5;
     this.camera.updateProjectionMatrix();
     this.target.copy(saved.target);
     this.controls.target.copy(saved.target);
+    this.camera.up.copy(UP);
+    this.camera.lookAt(this.target);
+    this.setShell(0);
+    this.u.uInside.value = 0;
+    this.insideLight();
+    this.applyView();
+    this.saved = null;
+    const was = this.mode;
+    this.mode = 'doll';
     this.controls.enabled = true;
     this.controls.update();
     this.orbitLive = true;
-    this.saved = null;
+    if (was !== 'doll') this.hooks.mode?.('doll');
   }
 
   private syncWalkCamera(): void {
@@ -1764,6 +1903,16 @@ export class Viewer {
   private goTo(dest: P2): void {
     const pts = this.nav.path({ x: this.walk.x, z: this.walk.z }, dest);
     if (!pts || pts.length < 2) return;
+    if (reducedMotion()) {
+      // No glide: the walker is simply there, still looking the same way.
+      const end = pts[pts.length - 1];
+      this.walk.route = null;
+      this.walk.looking = false;
+      this.walk.x = end.x;
+      this.walk.z = end.z;
+      this.syncWalkCamera();
+      return;
+    }
     const cum = [0];
     for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
     const len = cum[cum.length - 1];
@@ -1843,7 +1992,8 @@ export class Viewer {
    */
   showBlock(site: BlockSite, bottom = this.pad): void {
     const same = this.siteSpec?.block.postal === site.block.postal;
-    this.dropSite();
+    // The old site goes from the scene now and hands its map on, and is let go once the new one has its programs.
+    const old = this.dropSite(true);
     this.leaveWalkNow();
     this.select(null);
     this.siteSpec = site;
@@ -1877,6 +2027,9 @@ export class Viewer {
     }
     this.blockControls();
     this.applyLight();
+    this.warm();
+    if (old) this.retired.push(() => old.dispose());
+    this.walkWarm = false;
     this.hooks.mode?.('block');
   }
 
@@ -1948,12 +2101,14 @@ export class Viewer {
    * The push-in: one move from the block to the flat's storey and into the
    * dollhouse, while the top of the block lifts away, the neighbours and the
    * storeys below sink into the table, and the flat is left standing where it
-   * was, on its own paper. Ends in doll mode exactly as the opening does.
+   * was, on its own paper. Ends in doll mode exactly as the opening does,
+   * framed for the flat's insets, `bottom` and `top`: the block stage's
+   * insets ease to them on the way, so nothing moves once it has landed.
    */
-  async enterFlat(bottom = this.pad): Promise<void> {
+  async enterFlat(bottom = this.pad, top = 0): Promise<void> {
     if (this.mode !== 'block' || !this.site || this.flying) return;
     if (!this.unit) this.setUnit(this.defaultUnit());
-    const p = this.pushPlan(bottom, true);
+    const p = this.pushPlan(bottom, true, top);
     this.beginPush(p);
     await this.tweens.run('push', PUSH_TIME, (k) => this.pushAt(p, k * PUSH_TIME), { ease: ease.linear });
     if (this.pushing) this.arriveFlat(p);
@@ -1962,6 +2117,8 @@ export class Viewer {
   /** The push-in in reverse, from the dollhouse back out to the block, looking at the flat's side. */
   async exitToBlock(bottom = this.pad): Promise<void> {
     if (this.mode === 'walk') await this.exitWalk();
+    // Asked for while the walk is still flying out, the walk ends here and the push goes on from the dollhouse.
+    else if (this.saved) this.leaveWalkNow();
     if (this.mode !== 'doll' || !this.site || this.flying) return;
     if (!this.unit) this.setUnit(this.defaultUnit());
     this.select(null);
@@ -2105,7 +2262,6 @@ export class Viewer {
     const old = this.built;
     const u0 = this.u;
     this.scene.remove(old.root);
-    old.dispose();
     this.current = plan;
     this.u = makeUniforms(plan.walls.length, plan.height / 1000);
     for (const key of ['uRise', 'uDraw', 'uRule', 'uPop', 'uReveal', 'uInside', 'uDay'] as const) this.u[key].value = u0[key].value;
@@ -2144,36 +2300,33 @@ export class Viewer {
       this.reframe();
     }
     this.applyLight();
+    this.warm();
+    this.retired.push(() => old.dispose());
+    this.walkWarm = false;
   }
 
-  /** Back to the dollhouse at once from a walk, for changes that cannot wait for the walk out. */
+  /**
+   * Asks three now for the programs of everything in the scene, for the fast
+   * picture and for the settled picture's dome, while what was just replaced
+   * still holds its own: where they match, as for the same layout mirrored or
+   * the same block built again with its neighbours' heights, three hands the
+   * programs over instead of destroying and compiling them again, and the
+   * first frame of the new flat or site does not stall.
+   */
+  private warm(): void {
+    this.settle.useDome(false);
+    this.renderer.compile(this.scene, this.camera);
+    this.settle.prepare(this.scene, this.camera);
+  }
+
+  /**
+   * Back to the dollhouse at once from a walk, or from a flight in or out
+   * still on its way, for changes that cannot wait for the walk out.
+   */
   private leaveWalkNow(): void {
-    if (this.mode !== 'walk' || !this.saved) return;
-    this.tweens.kill('camera');
-    this.tweens.kill('outside');
-    this.tweens.kill('level');
-    this.setOutside(0);
-    this.walk.route = null;
-    this.walk.keys.clear();
-    this.flying = false;
-    this.lensLift = 0;
-    this.camera.position.copy(this.saved.pos);
-    this.camera.fov = DOLL_FOV;
-    this.camera.near = 0.5;
-    this.camera.updateProjectionMatrix();
-    this.target.copy(this.saved.target);
-    this.controls.target.copy(this.saved.target);
-    this.camera.lookAt(this.target);
-    this.setShell(0);
-    this.u.uInside.value = 0;
-    this.insideLight();
-    this.applyView();
-    this.saved = null;
-    this.mode = 'doll';
-    this.controls.enabled = true;
-    this.controls.update();
-    this.orbitLive = true;
-    this.hooks.mode?.('doll');
+    if (!this.saved) return;
+    this.flight++;
+    this.endWalk(this.saved);
   }
 
   /** The flat as it stands after its opening, ready to be revealed whenever the push-in comes. */
@@ -2192,15 +2345,26 @@ export class Viewer {
     (this.built.caps.material as THREE.Material).needsUpdate = true;
   }
 
-  private dropSite(): void {
+  /**
+   * Takes the site off the stage and lets it go; with `keep`, it only hands
+   * its map on and is returned, for the caller to let go once a new site has
+   * taken over its programs.
+   */
+  private dropSite(keep = false): SiteModel | null {
     this.tweens.kill('push');
     this.pushing = false;
     this.pushHold = null;
     this.flying = false;
-    if (!this.site) return;
-    this.scene.remove(this.site.root);
-    this.site.dispose();
+    const site = this.site;
+    if (!site) return null;
+    this.scene.remove(site.root);
     this.site = null;
+    if (!keep) {
+      site.dispose();
+      return null;
+    }
+    site.release();
+    return site;
   }
 
   /** The block whole and on show, the flat hidden inside it, the dollhouse's ring and table put away. */
@@ -2287,13 +2451,17 @@ export class Viewer {
 
   /** The flat's outline on its storey: an orange patch where it meets the facade, and its volume seen through the block. */
   private buildGhost(): void {
-    if (this.ghost) {
-      this.scene.remove(this.ghost);
-      this.ghost.traverse((o) => {
-        const m = o as THREE.Mesh;
-        m.geometry?.dispose();
-        (m.material as THREE.Material | undefined)?.dispose();
-      });
+    const old = this.ghost;
+    if (old) {
+      this.scene.remove(old);
+      // Let go once its successor has been drawn, which takes over the same programs (retired).
+      this.retired.push(() =>
+        old.traverse((o) => {
+          const m = o as THREE.Mesh;
+          m.geometry?.dispose();
+          (m.material as THREE.Material | undefined)?.dispose();
+        })
+      );
       this.ghost = null;
     }
     if (!this.unit || !this.site) return;
@@ -2497,13 +2665,18 @@ export class Viewer {
     c.touches.TWO = THREE.TOUCH.DOLLY_PAN;
   }
 
-  /** Both ends of the push-in. Entering leaves from the camera as it is; leaving returns to the block seen from the flat's side. */
-  private pushPlan(bottom: number, entering: boolean): PushPlan {
+  /**
+   * Both ends of the push-in. Entering leaves from the camera as it is and
+   * arrives framed for the flat's insets, `bottom` and `top`, with none at the
+   * side; leaving returns to the block seen from the flat's side, framed for
+   * `bottom` and the top inset in force.
+   */
+  private pushPlan(bottom: number, entering: boolean, top = 0): PushPlan {
     const site = this.site!;
     const unit = this.unit!;
     const here = (): Orbit => {
       const sph = new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(this.controls.target));
-      return { target: this.controls.target.clone(), r: sph.radius, theta: sph.theta, phi: sph.phi, pad: this.pad };
+      return { target: this.controls.target.clone(), r: sph.radius, theta: sph.theta, phi: sph.phi, pad: this.pad, left: this.padX, top: this.padTop };
     };
     const now = here();
     const win = placeSite(this.current, this.bearing, unit, this.built.toWorld).window;
@@ -2511,25 +2684,36 @@ export class Viewer {
     const face = Math.atan2(n.x, n.z);
     const turn = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
     const side = turn(now.theta - face) >= 0 ? 1 : -1;
-    const pad0 = this.pad;
+    // Each end is framed for its own insets: the insets in force while framing are those of the end being framed.
+    const framedFor = <T>(o: Pick<Orbit, 'pad' | 'left' | 'top'>, fn: () => T): T => {
+      const [pad, padX, padTop] = [this.pad, this.padX, this.padTop];
+      this.pad = o.pad;
+      this.padX = o.left;
+      this.padTop = o.top;
+      try {
+        return fn();
+      } finally {
+        this.pad = pad;
+        this.padX = padX;
+        this.padTop = padTop;
+      }
+    };
     let doll: Orbit;
     let block: Orbit;
     if (entering) {
       block = now;
       const theta = face + side * ARRIVE_TURN;
       const phi = this.dollAngles().phi;
-      this.pad = bottom;
-      const f = this.lensFraming(theta, phi);
-      this.pad = pad0;
-      doll = { target: f.target, r: f.d, theta, phi, pad: bottom };
+      const insets = { pad: bottom, left: 0, top };
+      const f = framedFor(insets, () => this.lensFraming(theta, phi));
+      doll = { target: f.target, r: f.d, theta, phi, ...insets };
     } else {
       doll = now;
       const phi = 1.12;
       const theta = win ? this.unitView(win, phi) : face + side * 0.55;
-      this.pad = bottom;
-      const f = this.blockFraming(theta, phi);
-      this.pad = pad0;
-      block = { target: f.target, r: f.d, theta, phi, pad: bottom };
+      const insets = { pad: bottom, left: 0, top: this.padTop };
+      const f = framedFor(insets, () => this.blockFraming(theta, phi));
+      block = { target: f.target, r: f.d, theta, phi, ...insets };
     }
     // Arrive by the shorter way round.
     doll.theta = block.theta + turn(doll.theta - block.theta);
@@ -2566,8 +2750,11 @@ export class Viewer {
     const kR = seg(0.02, 0.93);
     const kA = seg(0, 0.8);
     const kP = seg(0.2, 0.75);
-    this.pad = lerp(p.block.pad, p.doll.pad, seg(0.25, 0.6));
-    this.padX = 0;
+    // The insets travel with the camera, so the flat arrives framed for its own and nothing moves after.
+    const kI = seg(0.25, 0.6);
+    this.pad = lerp(p.block.pad, p.doll.pad, kI);
+    this.padX = lerp(p.block.left, p.doll.left, kI);
+    this.padTop = lerp(p.block.top, p.doll.top, kI);
     this.applyView();
     this.target.lerpVectors(p.block.target, p.doll.target, kT);
     const r = Math.exp(lerp(Math.log(p.block.r), Math.log(p.doll.r), kR));
@@ -2718,7 +2905,7 @@ export class Viewer {
     const from = this.walk.pitch;
     if (from === 0 || Math.abs(from) > LEVEL_SNAP) return;
     // With reduced motion asked for, it is simply level again.
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    if (reducedMotion()) {
       this.walk.pitch = 0;
       this.syncWalkCamera();
       return;
@@ -2960,15 +3147,34 @@ export class Viewer {
    * doors as a tap on the floor does, then turns to face `lookAt`: the room
    * strip's jump. The turn waits for arrival, so the walker looks where it is
    * going first and at the window last. A tap, a drag or a key on the way
-   * cancels the turn. Only while walking.
+   * cancels the turn. Only while walking; asked for while the walk-in is
+   * still flying, it is taken as soon as that lands. With reduced motion
+   * asked for, the walker is there at once, already turned.
    */
   walkTo(at: { x: number; y: number }, lookAt?: { x: number; y: number }): void {
-    if (this.mode !== 'walk' || this.flying) return;
+    if (this.mode !== 'walk') return;
+    if (this.flying) {
+      this.queuedWalk = { at, lookAt };
+      return;
+    }
     const [wx, wz] = this.built.toWorld(at.x, at.y);
     const spot = this.nav.nearestFree({ x: wx, z: wz });
     if (!spot) return;
     this.walk.keys.clear();
     this.walk.looking = false;
+    this.tweens.kill('look');
+    if (reducedMotion()) {
+      this.walk.route = null;
+      this.walk.x = spot.x;
+      this.walk.z = spot.z;
+      if (lookAt) {
+        const [lx, lz] = this.built.toWorld(lookAt.x, lookAt.y);
+        this.walk.yaw = Math.atan2(-(lx - spot.x), -(lz - spot.z));
+      }
+      this.walk.pitch = 0;
+      this.syncWalkCamera();
+      return;
+    }
     this.goTo(spot);
     const route = this.walk.route;
     if (!lookAt) return;
@@ -3103,6 +3309,8 @@ export class Viewer {
     this.dirty = false;
     if (this.outsideK > 0) this.stepOutside();
     this.drawFast();
+    // Drawn, shadows and all: whatever was replaced has handed its programs over and can go.
+    for (const f of this.retired.splice(0)) f();
     this.movedAt = now;
     this.hooks.frame?.();
   };
@@ -3151,6 +3359,8 @@ export class Viewer {
     if (this.isSettled) {
       // Asked for while a change was waiting to be drawn, and none came of it.
       if (this.waiters.length) this.flushWaiters();
+      // Still in the dollhouse, with nothing else to do: the walk's programs, ahead of its flight.
+      if (!this.walkWarm && this.mode === 'doll' && !this.flying && !this.introRunning) this.warmWalk();
       return;
     }
     if (document.hidden) return;
@@ -3259,6 +3469,7 @@ export class Viewer {
   private onContextRestored = (): void => {
     this.settle.restored();
     this.mirror.restored();
+    this.walkWarm = false;
     this.shadowDirty = this.siteShadowDirty = this.dirty = true;
   };
 
@@ -3283,6 +3494,7 @@ export class Viewer {
     document.removeEventListener('visibilitychange', this.onVisibility);
     this.dprQuery?.removeEventListener('change', this.onDpr);
     this.controls.dispose();
+    for (const f of this.retired.splice(0)) f();
     this.dropSite();
     this.setUnit(null);
     this.built.dispose();

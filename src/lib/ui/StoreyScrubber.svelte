@@ -27,8 +27,9 @@
   /** The latest sale of the type on the range of storeys the thumb is on. */
   const here = $derived(sales.find((s) => onStorey(s, storey)) ?? null);
   const hereBand = $derived(here ? sold.find(([a, b]) => storey >= a && storey <= b) : null);
+  // The block's height is said only when HDB's record gives it; a stand-in height is the model's, not a fact.
   const valueText = $derived(
-    `Storey ${storey} of ${n}` +
+    (session.storeysKnown ? `Storey ${storey} of ${n}` : `Storey ${storey}`) +
       (tag && here && flatType ? `; last ${typeWords(flatType)} resale on ${rangeWords(here)}, ${dollars(here.price)}, ${monthLong(here.month)}` : '')
   );
 

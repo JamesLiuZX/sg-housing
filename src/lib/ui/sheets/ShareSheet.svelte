@@ -14,7 +14,8 @@
    * Three parts, one at a time, switched like the lens dial: Send (the
    * picture and the ways out), Ask the agent (questions from what Blk knows),
    * Check an agent (CEA's register). All three stay made while the sheet is
-   * open, so the picture is drawn once and a check is not lost.
+   * open, so the picture is drawn once and a check is not lost, and they
+   * share one cell, so switching never moves the tabs.
    */
   let { session, viewer }: { session: Session; viewer: Viewer | null } = $props();
 
@@ -52,14 +53,17 @@
   {/each}
 </div>
 
-<div class="panel" role="tabpanel" id="share-part-send" aria-labelledby="share-tab-send" hidden={part !== 'send'}>
-  <SendPart {session} {viewer} />
-</div>
-<div class="panel" role="tabpanel" id="share-part-ask" aria-labelledby="share-tab-ask" hidden={part !== 'ask'}>
-  <AskPart {session} />
-</div>
-<div class="panel" role="tabpanel" id="share-part-check" aria-labelledby="share-tab-check" hidden={part !== 'check'}>
-  <CheckPart />
+<!-- The three parts share one cell, so the sheet keeps the tallest one's height and the tabs stay under the finger. -->
+<div class="panels">
+  <div class="panel" class:off={part !== 'send'} inert={part !== 'send'} role="tabpanel" id="share-part-send" aria-labelledby="share-tab-send">
+    <SendPart {session} {viewer} />
+  </div>
+  <div class="panel" class:off={part !== 'ask'} inert={part !== 'ask'} role="tabpanel" id="share-part-ask" aria-labelledby="share-tab-ask">
+    <AskPart {session} />
+  </div>
+  <div class="panel" class:off={part !== 'check'} inert={part !== 'check'} role="tabpanel" id="share-part-check" aria-labelledby="share-tab-check">
+    <CheckPart />
+  </div>
 </div>
 
 <style>
@@ -97,10 +101,18 @@
   button.on {
     color: var(--surface);
   }
-  .panel[hidden] {
-    display: none;
+  .panels {
+    display: grid;
   }
-  .panel:not([hidden]) {
+  .panel {
+    grid-area: 1 / 1;
+    min-width: 0;
+  }
+  /* Out of sight and out of reach (inert), but still holding its height in the cell. */
+  .panel.off {
+    visibility: hidden;
+  }
+  .panel:not(.off) {
     animation: fade-in 260ms var(--ease-out) both;
   }
 </style>

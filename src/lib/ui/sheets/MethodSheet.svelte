@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { DEMO_TAKEN, isDemoHit, loadBlockIndexInfo, PROPERTY_SOURCE, RESALE_SOURCE, type Manifest } from '../../data';
+  import { CEA_SOURCE, DEMO_TAKEN, isDemoHit, loadAround, loadBlockIndexInfo, PROPERTY_SOURCE, RESALE_SOURCE, type Manifest } from '../../data';
   import type { Viewer } from '../../engine/Viewer';
   import { templates } from '../../plan/templates';
   import MapCredit from '../MapCredit.svelte';
@@ -25,10 +25,15 @@
   let { session }: { session: Session; viewer: Viewer | null } = $props();
 
   let manifest = $state.raw<Manifest | null>(null);
+  /** When Blk's copy of the places round a block was made, for the Open Data Licence notice. */
+  let aroundBuilt = $state<string | null>(null);
   $effect(() => {
     const ctl = new AbortController();
     void loadBlockIndexInfo(ctl.signal).then((r) => {
       if (r.status === 'ok') manifest = r.data;
+    });
+    void loadAround().then((r) => {
+      if (r.status === 'ok' && !ctl.signal.aborted) aroundBuilt = r.data.built;
     });
     return () => ctl.abort();
   });
@@ -76,11 +81,21 @@
       <strong>Its sales.</strong> Every resale in the block since January 2017, read when you open the block. HDB publishes each sale’s month of registration
       and a range of three storeys, not the storey itself.
     </p>
-    <Source by="HDB" via="data.gov.sg" href={RESALE_SOURCE.url} note="Resale flat prices" />
+    <Source by="HDB" via="data.gov.sg" href={RESALE_SOURCE.url} asOf={read ? `read ${read}` : undefined} note="Resale flat prices" />
     <p>
       <strong>The blocks round it.</strong> HDB’s buildings within <span class="num">150 m</span>, in the same postal sector, at the storeys HDB records. One
-      with no record yet is drawn <span class="num">12</span> storeys high, and anything that rests on it says the height is estimated.
+      with no record yet is drawn <span class="num">12</span> storeys high, or as tall as this block when it was built with it (440B beside 440A), and anything
+      that rests on it says the height is estimated.
     </p>
+    <p>
+      <strong>What is near.</strong> MRT station exits (LTA), primary schools (MOE, placed by MSF’s student care centres in them), school zones (LTA), hawker
+      centres (NEA) and parks (NParks), from a copy Blk carries of each. Distances are straight lines from the middle of the block.
+    </p>
+    <p>
+      <strong>An agent.</strong> Checked against CEA’s register of salespersons as data.gov.sg publishes it, when you ask, by the name or registration number
+      you type.
+    </p>
+    <Source by="CEA" via="data.gov.sg" href={CEA_SOURCE.url} note="Salesperson Information" />
     <p><strong>The street map under it.</strong> OneMap’s, from the Singapore Land Authority.</p>
     {#if hit && bundled}
       <p class="here">
@@ -158,6 +173,11 @@
   <section>
     <h3>Credits</h3>
     <p class="notice">{manifest?.attribution ?? NOTICE}. Resale prices are from Resale flat prices, data.gov.sg, under the same licence.</p>
+    <p class="notice">
+      Contains information from LTA MRT Station Exit, General information of schools, Student Care Services, LTA School Zone, Hawker Centres and Parks{#if aroundBuilt}
+        accessed on {day(aroundBuilt)}{/if}, and from CEA Salesperson Information accessed when an agent is checked, from data.gov.sg, which is made available under
+      the terms of the Singapore Open Data Licence version 1.0.
+    </p>
     <p class="quiet"><a href={manifest?.licenceUrl ?? LICENCE} target="_blank" rel="noopener noreferrer">Singapore Open Data Licence</a></p>
     <div class="map"><MapCredit shown={true} /></div>
     <p class="quiet">

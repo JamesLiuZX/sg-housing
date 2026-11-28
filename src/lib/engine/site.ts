@@ -201,6 +201,12 @@ export interface SiteModel {
   facadeAt(point: THREE.Vector3, normal: THREE.Vector3): { index: number; along: number } | null;
   /** Builds the section for the block opened at storey n. */
   split(n: number): void;
+  /**
+   * Hands the map on now, for a site built next for the same block to take
+   * up where this one left it; dispose() does the rest, later. Without it,
+   * dispose() hands the map on itself.
+   */
+  release(): void;
   dispose(): void;
 }
 
@@ -1436,6 +1442,13 @@ export function buildSite(spec: BlockSite, coarse: boolean, onRepaint: () => voi
   // The block's own map, kept from the last site when this is the same block rebuilt, so it does not fade in again.
   const map = groundFor(block, radius, { onRepaint, onShown: groundOpts.onShown });
   map.setKind(groundOpts.kind ?? 'map');
+  /** Whether the map has been handed on to the next site. */
+  let handed = false;
+  const release = (): void => {
+    if (handed) return;
+    handed = true;
+    letGo(map);
+  };
   const gPos = [-radius, 0, -radius, radius, 0, -radius, radius, 0, radius, -radius, 0, radius];
   const gGeo = new THREE.BufferGeometry();
   gGeo.setAttribute('position', new THREE.Float32BufferAttribute(gPos, 3));
@@ -1578,6 +1591,7 @@ export function buildSite(spec: BlockSite, coarse: boolean, onRepaint: () => voi
     hidden,
     facadeAt,
     split,
+    release,
     dispose() {
       root.traverse((o) => {
         const m = o as THREE.Mesh;
@@ -1588,7 +1602,7 @@ export function buildSite(spec: BlockSite, coarse: boolean, onRepaint: () => voi
       });
       numTex.dispose();
       contact.tex.dispose();
-      letGo(map);
+      release();
     }
   };
 }

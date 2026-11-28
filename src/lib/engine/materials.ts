@@ -127,16 +127,25 @@ export function cutTop(cut: number, span: THREE.Vector2): number {
   return span.y + (span.x - span.y) * k;
 }
 
+/**
+ * The shaders' per-wall arrays hold the flat's walls rounded up to a
+ * multiple of this. The size is part of every program's key, so layouts of
+ * a similar size share their programs and a change of layout compiles none
+ * again; two arrays of 48 stay well inside WebGL 2's 256 uniform vectors.
+ */
+const WALL_SLOTS = 16;
+
 export function makeUniforms(walls: number, height: number): Uniforms {
+  const slots = Math.max(1, Math.ceil(walls / WALL_SLOTS)) * WALL_SLOTS;
   return {
     uRise: { value: 0 },
     uDraw: { value: 0 },
     uRule: { value: 0 },
     uPop: { value: 0 },
     uReveal: { value: 0 },
-    uCut: { value: new Float32Array(Math.max(1, walls)) },
+    uCut: { value: new Float32Array(slots) },
     uCutSpan: { value: new THREE.Vector2(STUB, height * 1.15) },
-    uGone: { value: new Float32Array(Math.max(1, walls)) },
+    uGone: { value: new Float32Array(slots) },
     uSunDir: { value: new THREE.Vector3(0, 1, 0) },
     uGlow: { value: 1 },
     uField: { value: null },
@@ -441,6 +450,14 @@ if (uBlkMirrorOn > 0.001) {
   float blkK = blkM.a * uBlkGloss * uBlkMirrorOn;
   outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse * (1.0 - blkK) + totalEmissiveRadiance + blkM.rgb * blkK;
 }
+`;
+  }
+  if (rule && lit) {
+    // The verdict is a colour key, and a key must read the same at any hour: under amber lamps or a low sun, red
+    // would turn the sun's orange. So on what carries a verdict the light keeps its strength and loses its tint.
+    fOut += /* glsl */ `
+vec3 blkE = outgoingLight / max(diffuseColor.rgb, vec3(0.02));
+outgoingLight = mix(outgoingLight, diffuseColor.rgb * dot(blkE, vec3(0.2126, 0.7152, 0.0722)), uRule);
 `;
   }
   // The room's exposure, after everything else it adds up (uExpose).

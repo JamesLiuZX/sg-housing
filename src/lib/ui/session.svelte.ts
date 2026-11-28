@@ -9,9 +9,9 @@ import type { Plan, Wall } from '../plan/types';
 import { openScene, roomsAt, shadeScene, shutWindows, sunDay, sunYear, windowsAt, type DaySun, type RoomDay, type ShadeScene } from '../sg/shade';
 import { dayPath, sunAt, sunTimes, type SunDate } from '../sg/solar';
 import { T0, T1 } from './arc';
-import { layoutFor } from './candidates';
+import { keptLayout, layoutFor } from './candidates';
 import { sideOf } from './params';
-import { flatOptions, ok, salesAt, storeysOf, usualOption, usualStorey, type FlatOption } from './place';
+import { flatOptions, ok, salesAt, storeysAtLeast, storeysOf, threeOf, typesOnRecord, usualOption, usualStorey, type FlatOption } from './place';
 import { facingOf, sunSummary } from './sunText';
 
 /**
@@ -61,8 +61,42 @@ const YEAR = new Date().getFullYear();
 const SWEEP_SECONDS = 14;
 /** The typical flat: what the poster draws and the "walk a typical 4-room" path opens. */
 const TYPICAL: Template = templateById('bto-4room-93') ?? templates[0];
-/** A block whose height is not on record is drawn this tall, and its height is not stated. */
-const STOREYS_UNKNOWN = 12;
+/**
+ * A block whose height is not on record is drawn at least this tall (and as
+ * tall as its resales and any storey asked for show it to be), and its
+ * height is not stated.
+ */
+export const STOREYS_UNKNOWN = 12;
+
+/** An asking price, and the flat it was given for: its type and the storeys it is on. */
+interface Asked {
+  price: number;
+  type: string | null;
+  storeys: [number, number];
+}
+
+/** The storeys a listing puts its flat on, as a range in a block of `storeys`, the void deck below `lowest`. */
+function listedStoreys(s: Storey, storeys: number, lowest: number): [number, number] {
+  switch (s.kind) {
+    case 'exact':
+      return threeOf(s.storey);
+    case 'range':
+      return [s.from, s.to];
+    case 'above':
+      return [s.from + 1, Math.max(s.from + 1, storeys)];
+    case 'band': {
+      if (s.band === 'top') return [storeys, storeys];
+      const third = (storeys - lowest + 1) / 3;
+      const k = s.band === 'low' ? 0 : s.band === 'mid' ? 1 : 2;
+      return [Math.round(lowest + k * third), Math.max(Math.round(lowest + k * third), Math.round(lowest + (k + 1) * third) - 1)];
+    }
+  }
+}
+
+/** The highest storey a listing names, to draw a block of unknown height at least that tall; 0 when it names none. */
+function listedTop(s: Storey): number {
+  return s.kind === 'exact' ? s.storey : s.kind === 'range' ? s.to : s.kind === 'above' ? s.from + 1 : 0;
+}
 
 /** A light spring for a tap that sends the sun across the sky, a firm one for a finger that is holding it. */
 const GLIDE = { stiffness: 0.12, damping: 0.75 };
@@ -81,8 +115,8 @@ export class Session {
   /** Compass bearing that the top of the plan faces, degrees. */
   bearing = $state(0);
   furnished = $state(true);
-  /** The price the seller is asking, S$, when the person has given one (typed, or read from pasted listing text). */
-  asking = $state<number | null>(null);
+  /** The asking price given (typed, or read from pasted listing text), and the flat it is for. See `asking`. */
+  #asked = $state.raw<Asked | null>(null);
   /** The sheet that is open, if any. Set it to open one; null closes it. See Sheets.svelte. */
   sheet = $state<SheetName | null>(null);
   /** The wall chosen in the Rules lens. Set by the engine's `wall` hook. */
@@ -116,6 +150,26 @@ export class Session {
   candidate = $state.raw<Candidate | null>(null);
   /** Why no layout stands in for the chosen type, when Blk cannot draw it: then there is no way in. */
   missing = $state<string | null>(null);
+  /** A flat type a link, a listing or typed text asked for that HDB's records do not list in this block; the usual type is chosen instead. */
+  absent = $state<string | null>(null);
+  /** The highest storey a link or a listing asked for at this block: one whose height is not on record is drawn at least that tall. */
+  #reach = $state(0);
+
+  /**
+   * The asking price the person gave, S$, for the flat on screen: a price is
+   * for one flat, so it stands only while the flat type and the storeys it
+   * was given for are chosen, and comes back with them. Setting it (typed in
+   * the Sales sheet) gives it for the flat on screen; null takes it away.
+   */
+  get asking(): number | null {
+    const a = this.#asked;
+    if (!a) return null;
+    if (a.type && this.option && this.option.flatType !== a.type) return null;
+    return this.storey >= a.storeys[0] && this.storey <= a.storeys[1] ? a.price : null;
+  }
+  set asking(price: number | null) {
+    this.#asked = price === null ? null : { price, type: this.option?.flatType ?? null, storeys: threeOf(this.storey) };
+  }
 
   /** The side tapped, kept while a type with no layout is chosen but not offered, so nothing can be entered. */
   get facade(): Facade | null {
@@ -126,9 +180,14 @@ export class Session {
   readonly block: Block | null = $derived(ok(this.place?.block));
   readonly facts: BlockFacts | null = $derived(ok(this.place?.facts));
   readonly resales: ResaleSummary | null = $derived(ok(this.place?.resales));
-  /** The block's height as recorded; null when it is not, and the block is drawn a typical height instead. */
+  /** The block's height as HDB's property record gives it; null when it does not, and the block is drawn a stand-in height instead. */
   readonly storeysKnown = $derived(storeysOf(this.place));
-  readonly storeys = $derived(this.storeysKnown ?? STOREYS_UNKNOWN);
+  /**
+   * The height drawn: the record's; else a stand-in at least as tall as the
+   * block's resales show and as any storey a link or listing asked for, so a
+   * link's storey is never cut down to fit the stand-in.
+   */
+  readonly storeys = $derived(this.storeysKnown ?? Math.max(STOREYS_UNKNOWN, storeysAtLeast(this.place) ?? 0, this.#reach));
   /** The sides of the block a person would point at. */
   readonly sides: Facade[] = $derived(this.block ? facades(this.block.footprint) : []);
   readonly options: FlatOption[] = $derived(flatOptions(this.place));
@@ -224,22 +283,49 @@ export class Session {
 
   /** Arrives at a block, with what a link asked for or the likeliest first choices. */
   arrive(lookup: BlockLookup, want: Arrival = {}): void {
+    // A block whose height is not on record is drawn tall enough for the storey asked for, so the link's storey stands.
+    this.#reach = Math.max(want.storey ?? 0, want.listed ? listedTop(want.listed) : 0);
     this.place = lookup;
     this.neighbourStoreys = this.block ? knownNeighbourHeights(this.block).storeys : {};
     this.setStorey(want.storey ?? (want.listed ? storeyFor(want.listed, this.storeys, this.lowest) : usualStorey(lookup, this.storeys)));
-    this.asking = want.asking ?? null;
     const options = this.options;
-    const asked = want.type ? (options.find((o) => o.flatType === want.type) ?? { flatType: want.type }) : null;
+    // A type HDB's records do not list here is not taken on trust: the usual type stands, and the chooser says why.
+    // Only when the records did not load is the type asked for kept, since nothing says it is not there.
+    const listed = want.type ? options.find((o) => o.flatType === want.type) : undefined;
+    const absent = want.type && !listed && typesOnRecord(lookup) ? want.type : null;
+    const asked = listed ?? (want.type && !absent ? { flatType: want.type } : null);
     this.mirrored = !!want.mirrored;
     this.#side = want.side != null ? sideOf(this.sides, want.side, want.face) : null;
     this.along = Math.min(1, Math.max(0, want.along ?? 0.5));
     this.chooseFlat(asked ?? usualOption(lookup, options));
-    const kept = want.layout && this.option && want.layout !== this.candidate?.template.id ? templateById(want.layout) : undefined;
-    const layout = kept && this.option ? layoutFor(this.option, lookup, [kept]).candidate : null;
-    if (layout) {
-      this.candidate = layout;
+    this.absent = absent;
+    // A listing's price is for the flat it lists: its type and its storeys. Left out, an arrival clears the last flat's.
+    this.#asked =
+      want.asking && !absent
+        ? { price: want.asking, type: this.option?.flatType ?? null, storeys: want.listed && want.storey == null ? listedStoreys(want.listed, this.storeys, this.lowest) : threeOf(this.storey) }
+        : null;
+    // The layout a link was made with stands only where it may: the library's pick here, or one that fits this flat well.
+    const kept = want.layout && this.option && want.layout !== this.candidate?.template.id ? keptLayout(want.layout, this.option, lookup) : null;
+    if (kept) {
+      this.candidate = kept;
       this.orient();
     }
+  }
+
+  /**
+   * The same block with its records asked for again (a "Try again"): the
+   * storey, side, type and layout stay; the height drawn follows the record
+   * once it loads; and on the block stage a type now on record brings its
+   * usual model and size, so its layout is chosen as an arrival would.
+   */
+  refresh(lookup: BlockLookup): void {
+    if (!this.place || lookup.hit !== this.place.hit) return;
+    this.place = lookup;
+    this.setStorey(this.storey);
+    const was = this.option;
+    if (this.stage !== 'block' || !was) return;
+    const now = this.options.find((o) => o.flatType === was.flatType);
+    if (now && (now.model !== was.model || now.areaSqm !== was.areaSqm)) this.chooseFlat(now);
   }
 
   /** Back to the typical flat and the poster. */
@@ -249,6 +335,9 @@ export class Session {
     this.option = null;
     this.candidate = null;
     this.missing = null;
+    this.absent = null;
+    this.#reach = 0;
+    this.#asked = null;
     this.#side = null;
     this.mirrored = false;
     this.bearing = TYPICAL.plan.north;
@@ -273,6 +362,7 @@ export class Session {
 
   chooseFlat(option: FlatOption): void {
     this.option = option;
+    this.absent = null;
     const layout = layoutFor(option, this.place);
     this.candidate = layout.candidate;
     this.missing = layout.missing;

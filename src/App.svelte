@@ -52,30 +52,48 @@
 
   /** Overlays that follow the model subscribe here and are called after every rendered frame. */
   const frames = new Set<() => void>();
-  // The link is the flat: the address bar follows the view, so it can be sent as it is.
-  followAddress(session, () => viewer, frames);
+  // The link is the flat: the address bar follows the view, so it can be sent as it is. The phone's Back steps out.
+  followAddress(session, () => viewer, frames, stepBack);
   // Opened inside Telegram, Blk fits its frame; anywhere else this does nothing.
   startTelegram();
   // Telegram's back button is Blk's own way back: out of a sheet, a walk, the flat, the block.
   $effect(() => {
     const stage = session.stage;
     const sheet = session.sheet;
-    const place = session.place;
     setTelegramBack(
-      sheet
-        ? () => (session.sheet = null)
-        : stage === 'walk'
-          ? () => void viewer?.exitWalk()
-          : stage === 'explore' && place
-            ? () => void backToBlock()
-            : stage === 'block'
-              ? backToSearch
-              : // While the camera travels between the block and the flat the button stays, and waits.
-                stage === 'entering' || stage === 'leaving'
-                ? () => {}
-                : null
+      sheet || stage === 'walk' || stage === 'explore' || stage === 'block'
+        ? () => void stepBack()
+        : // While the camera travels between the block and the flat the button stays, and waits.
+          stage === 'entering' || stage === 'leaving'
+          ? () => {}
+          : null
     );
   });
+
+  /**
+   * One step back, as the phone's Back and Telegram's back button take it: out
+   * of a sheet, a walk, the flat, the block. True when it changes the stage.
+   */
+  function stepBack(): boolean {
+    if (session.sheet) {
+      session.sheet = null;
+      return false;
+    }
+    if (session.stage === 'walk' && viewer) {
+      void viewer.exitWalk();
+      return true;
+    }
+    if (session.stage === 'explore' && viewer) {
+      if (session.place) void backToBlock();
+      else backToSearch();
+      return true;
+    }
+    if (session.stage === 'block') {
+      backToSearch();
+      return true;
+    }
+    return false;
+  }
   // The flat on screen is the one the poster offers to go back to; a saved flat's facts stay current.
   $effect(() => shortlist.seen(session));
 
@@ -94,27 +112,45 @@
   let blockBottom = $state(0);
   let blockLeft = $state(0);
   let blockTop = $state(0);
+  /** Where the flat's top bar ends: the model is framed below it. */
+  let barBottom = $state(0);
+  /** On a wide screen, where the dock's column on the left ends: the model is framed right of it. */
+  let dockRight = $state(0);
   /** True once the camera has landed inside after walking in. */
   let landed = $state(false);
   const wide = $derived(vw >= 820);
   /** The camera is travelling between stages, the opening or a push, with no stage's words on screen. */
   const traveling = $derived(session.stage === 'opening' || session.stage === 'entering' || session.stage === 'leaving');
 
+  /** How long the poster's words take to leave (Landing.svelte .leaving), ms. */
+  const POSTER_EXIT = 420;
+  /** True while the poster's words leave for a block chosen on it. */
+  let departing = $state(false);
   /** The block being looked up, for the poster to say so, and what went wrong if it did. */
   let finding = $state<string | null>(null);
   let trouble = $state<string | null>(null);
   let lookup: AbortController | null = null;
   let arrivals = 0;
 
-  /** Room the dock will take before it has been measured, so the first camera move lands close. A wall's verdict is the Rules sheet's taller state. */
+  /**
+   * Room the dock will take along the bottom before it has been measured, so the first camera move lands close. A
+   * wall's verdict is the Rules sheet's taller state. On a wide screen the dock is a column on the left, and takes none.
+   */
   const dockGuess = (lens: Lens = session.lens, verdict = !!session.wall || !!params.wall) =>
-    lens === 'sun' ? (wide ? 392 : 358) : lens === 'rules' ? (verdict ? (wide ? 236 : 300) : wide ? 168 : 196) : wide ? 150 : 148;
+    wide ? 0 : lens === 'sun' ? 358 : lens === 'rules' ? (verdict ? 300 : 196) : 148;
+  /** The bottom inset the dock leaves the model: its height on a phone; none beside a column on a wide screen. */
+  const dockInset = () => (wide ? 0 : dockH + 6);
   /** Room the block stage's controls take, before they have been measured: along the bottom, and on a phone, across the top. */
   const blockGuess = () => blockBottom || (wide ? 120 : 334);
   const blockTopGuess = () => (wide ? 0 : blockTop || 132);
+  /** Room the flat's top bar takes before it has been measured: one line from 960 px, three rows below that. */
+  const barGuess = () => barBottom || (vw >= 960 ? 72 : 114);
 
-  /** The inset the model was last fitted to. A big change in the dock re-fits the model; a small one only slides it. */
+  /** The insets the model was last fitted to, bottom and top. A big change in the dock re-fits the model; a small one only slides it. */
   let fitted = 0;
+  let fittedTop = 0;
+  /** jump and the push land with no left inset; the first measure of a wide screen's dock column fits the model beside it. */
+  let fittedLeft = 0;
   /**
    * Set when a wall's verdict opens or closes: the Rules sheet then grows or
    * shrinks under a person who has most likely zoomed in to tap that wall,
@@ -128,8 +164,9 @@
   let blockFramed: { bottom: number; top: number } | null = null;
   /** The storey the block last reported, so it is not sent straight back. */
   let heard = 0;
-  /** The neighbours' storeys the block on screen was built with, so it is rebuilt only for new ones. */
+  /** The neighbours' storeys and its own height the block on screen was built with, so it is rebuilt only for new ones. */
   let builtWith: Record<string, number> | null = null;
+  let builtTall = 0;
 
   const hooks: Hooks = {
     frame: () => frames.forEach((f) => f()),
@@ -202,10 +239,11 @@
     } else if (params.postal) {
       void v.showPlan();
       void arriveFromLink();
-    } else if (params.skip || reduced) {
+    } else if (params.skip) {
       land(v);
       linked(v);
     } else {
+      // The poster, with reduced motion too: the search is the way in. Only the walls' rising is skipped (start).
       void v.showPlan();
     }
   }
@@ -225,7 +263,9 @@
   /** Straight onto the finished model; from the block, where the push-in would have ended. */
   function land(v: Viewer): void {
     fitted = dockGuess();
-    v.jump(fitted);
+    fittedTop = barGuess();
+    fittedLeft = 0;
+    v.jump(fitted, fittedTop);
     session.stage = 'explore';
     v.setLens(session.lens);
   }
@@ -245,7 +285,7 @@
     // A lens change re-fits against the insets in force; the new panel's height arrives a frame later.
     // (Leaving the Rules lens clears its wall on the way, which is not the person closing a verdict.)
     if (viewer.lens !== before) {
-      fitted = untrack(() => dockH) + 6;
+      fitted = untrack(dockInset);
       keepView = false;
     }
   });
@@ -281,16 +321,20 @@
     void lookupNeighbourHeights(block, { signal: ctl.signal, onProgress: (h) => (session.neighbourStoreys = h.storeys) });
     return () => ctl.abort();
   });
-  // New heights rebuild the block in place, keeping the view, the storey and the unit. Only at the block stage:
-  // anywhere else showBlock would pull the person out of the flat, so heights that come meanwhile are drawn on the way back.
+  // New heights rebuild the block in place, keeping the view, the storey and the unit: the neighbours' as they arrive,
+  // and the block's own when its record loads on a second try (the Sales sheet's, or the block stage's). Only at the
+  // block stage: anywhere else showBlock would pull the person out of the flat, so heights that come meanwhile are
+  // drawn on the way back.
   $effect(() => {
     const v = viewer;
     const block = session.block;
     const storeys = session.neighbourStoreys;
-    if (!v || !block || session.stage !== 'block' || storeys === builtWith) return;
+    const tall = session.storeys;
+    if (!v || !block || session.stage !== 'block' || (storeys === builtWith && tall === builtTall)) return;
     untrack(() => {
       builtWith = storeys;
-      v.showBlock({ block, storeys: session.storeys, label: block.blk, neighbourStoreys: storeys }, blockGuess());
+      builtTall = tall;
+      v.showBlock({ block, storeys: tall, label: block.blk, neighbourStoreys: storeys }, blockGuess());
     });
   });
 
@@ -312,18 +356,24 @@
         viewer.setInsets(blockBottom, left, top);
       }
     } else if (session.stage === 'explore' && dockH > 0) {
-      const inset = dockH + 6;
+      const inset = dockInset();
+      // On a wide screen the dock is a column on the left, and the model takes the rest of the screen beside it.
+      const left = wide ? dockRight : 0;
+      // The model is framed below the top bar, so the cut-away and the sun's arc never run under its words.
+      const top = barBottom > 0 ? barBottom + 6 : barGuess();
       // A turned phone is a new screen, framed afresh whatever the sheet was doing.
       const screen = `${vw}x${vh}`;
       if (screen !== framedFor) {
         framedFor = screen;
         keepView = false;
       }
-      if (!keepView && Math.abs(inset - fitted) > 48) {
-        viewer.fitInsets(inset, 0);
+      if (!keepView && (Math.abs(inset - fitted) > 48 || Math.abs(top - fittedTop) > 24 || Math.abs(left - fittedLeft) > 24)) {
+        viewer.fitInsets(inset, left, top);
         fitted = inset;
+        fittedTop = top;
+        fittedLeft = left;
       } else {
-        viewer.setInsets(inset, 0);
+        viewer.setInsets(inset, left, top);
       }
     }
   });
@@ -336,7 +386,11 @@
     finding = null;
     session.stage = 'opening';
     fitted = dockGuess();
-    await viewer.intro(fitted);
+    fittedTop = barGuess();
+    fittedLeft = 0;
+    // With reduced motion the finished model is there at once, as a link to it lands.
+    if (reduced) viewer.jump(fitted, fittedTop);
+    else await viewer.intro(fitted);
     session.stage = 'explore';
   }
 
@@ -345,7 +399,7 @@
     session.stop();
     const to = roomId ? roomView(session.plan, roomId) : null;
     landed = false;
-    void viewer.enterWalk(to?.at, to?.lookAt).then(() => {
+    void viewer.enterWalk(to?.at, to?.lookAt, { now: reduced }).then(() => {
       landed = true;
     });
   }
@@ -354,8 +408,12 @@
 
   async function arriveFromLink(): Promise<void> {
     const postal = params.postal!;
+    lookup?.abort();
+    const ctl = (lookup = new AbortController());
     finding = postal;
     const found = await searchAddress(postal);
+    // The person went another way meanwhile (the demo block, the typical flat): the link is let go.
+    if (ctl.signal.aborted) return;
     const hit = found.status === 'ok' ? found.data.hits.find((h) => h.postal === postal && h.blk) : null;
     if (hit) return pick(hit, asked);
     finding = null;
@@ -373,19 +431,32 @@
     finding = name;
     trouble = null;
     let found: BlockLookup = await lookupBlock(hit, { signal: ctl.signal });
-    if (ctl.signal.aborted) return;
+    // Only the latest lookup lands, and only while the person is still waiting for it on the poster.
+    if (ctl.signal.aborted || lookup !== ctl) return;
     finding = null;
     // The bundled block stands in for itself when the index cannot be reached.
     if (found.block.status === 'unavailable' && isDemoHit(hit)) found = lookupDemo();
-    if (found.block.status === 'ok') return openPlace(found, want);
+    if (found.block.status === 'ok') return openPlace(found, want, true);
     trouble =
       found.block.status === 'not-found'
         ? `${name} is not in HDB's list of blocks. Blk covers HDB flats only.`
         : `The block index did not load, so ${name} cannot be drawn. Try again in a moment.`;
   }
 
-  function openPlace(found: BlockLookup, want: Arrival): void {
+  /**
+   * Arrives at a block. Chosen on the poster (`exit`), the poster's words leave first, upward, as they do for the
+   * typical flat, so the block comes in after them rather than cutting across them; a link lands at once.
+   */
+  function openPlace(found: BlockLookup, want: Arrival, exit = false): void {
     if (session.stage !== 'landing') return;
+    if (exit && !reduced) {
+      departing = true;
+      setTimeout(() => {
+        departing = false;
+        openPlace(found, want);
+      }, ms(POSTER_EXIT));
+      return;
+    }
     finding = null;
     trouble = null;
     session.arrive(found, want);
@@ -419,7 +490,8 @@
       blockFramed = null;
     }
     builtWith = session.neighbourStoreys;
-    v.showBlock({ block, storeys: session.storeys, label: block.blk, neighbourStoreys: builtWith }, bottom);
+    builtTall = session.storeys;
+    v.showBlock({ block, storeys: builtTall, label: block.blk, neighbourStoreys: builtWith }, bottom);
     heard = session.storey;
     v.setStorey(session.storey);
     if (session.facade) v.setUnit({ storey: session.storey, facade: session.facade, along: session.along });
@@ -436,8 +508,10 @@
       await new Promise((done) => setTimeout(done, ms(INSETS_EASE)));
       if (!viewer || session.stage !== 'entering') return;
     }
-    if (reduced) viewer.jump(fitted);
-    else await viewer.enterFlat(fitted);
+    fittedTop = barGuess();
+    fittedLeft = 0;
+    if (reduced) viewer.jump(fitted, fittedTop);
+    else await viewer.enterFlat(fitted, fittedTop);
     if (session.stage === 'entering') session.stage = 'explore';
   }
 
@@ -451,8 +525,15 @@
     if (session.stage === 'leaving') session.stage = 'block';
   }
 
+  /** Back to the poster: from a block, or from the typical flat, which has no block to go back to. */
   function backToSearch(): void {
-    if (session.stage !== 'block') return;
+    if (session.stage !== 'block' && !(session.stage === 'explore' && !session.place)) return;
+    // A block still being looked up from before is let go, so it does not land later.
+    lookup?.abort();
+    lookup = null;
+    finding = null;
+    session.wall = null;
+    session.sheet = null;
     session.leave();
     session.stage = 'landing';
     // The poster's drawing comes from a fresh viewer; the old one, with its block, goes.
@@ -488,13 +569,18 @@
     {#if session.stage === 'landing' || session.stage === 'opening'}
       <Landing
         {session}
-        leaving={session.stage === 'opening'}
+        leaving={session.stage === 'opening' || departing}
         {wide}
         {finding}
         {trouble}
         bind:height={posterH}
         onstart={start}
-        ondemo={() => openPlace(lookupDemo(), {})}
+        ondemo={() => {
+          // Whatever block was being looked up is let go: the demo is where the person chose to go.
+          lookup?.abort();
+          lookup = null;
+          openPlace(lookupDemo(), {}, true);
+        }}
         onpick={(hit, want) => void pick(hit, want)}
       />
     {/if}
@@ -515,10 +601,13 @@
     {/if}
 
     {#if session.stage === 'explore'}
-      <TopBar {session} onback={session.place ? () => void backToBlock() : null} />
+      <TopBar {session} onback={session.place ? () => void backToBlock() : backToSearch} bind:bottom={barBottom} />
       <Dock
         {session}
+        {wide}
+        top={barBottom}
         bind:height={dockH}
+        bind:right={dockRight}
         onwalk={() => walkInto(null)}
         onselect={(w) => viewer?.select(w)}
         onclear={() => viewer?.select(null)}

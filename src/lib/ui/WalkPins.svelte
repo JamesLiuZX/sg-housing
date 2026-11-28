@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { Viewer } from '../engine/Viewer';
+  import { joinedSpace } from '../sg/rules';
   import { roomPins, type Pin } from './pins';
   import { PlanSpace } from './scene';
   import type { Session } from './session.svelte';
@@ -26,7 +27,17 @@
   const space = new PlanSpace(viewer);
   // Walls taken down in the Rules lens are not there to pin a caption to.
   const standing = $derived(session.removed.length ? { ...session.plan, walls: session.plan.walls.filter((w) => !session.removed.includes(w.id)) } : session.plan);
-  const pins = $derived(here ? roomPins(standing, here, session.roomSun.get(here), session.month) : []);
+  /** The space the room is part of with walls taken down: its size pin gives that space's floor, not the old room's. */
+  const joined = $derived.by(() => {
+    const name = session.plan.rooms.find((r) => r.id === here)?.name;
+    if (!name || !session.removed.length) return null;
+    for (const w of session.plan.walls) {
+      const j = session.removed.includes(w.id) ? joinedSpace(session.plan, session.removed, w) : null;
+      if (j?.rooms.includes(name)) return j;
+    }
+    return null;
+  });
+  const pins = $derived(here ? roomPins(standing, here, session.roomSun.get(here), session.month, joined) : []);
 
   /** Stem from the point to the caption, px. */
   const STEM = 16;

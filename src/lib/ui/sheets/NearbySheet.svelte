@@ -19,8 +19,10 @@
    */
   let { session }: { session: Session; viewer: Viewer | null } = $props();
 
-  /** MOE on how it measures home-school distance for Primary 1, and where to check a block. */
+  /** MOE on how home-school distance decides priority for Primary 1: the bands within 1 km, 1 to 2 km and beyond. */
   const MOE_DISTANCE = 'https://www.moe.gov.sg/primary/p1-registration/distance';
+  /** OneMap's School Query, which MOE names as where a home's distance category is checked (moe.gov.sg, P1 registration, home address). */
+  const SCHOOL_QUERY = 'https://www.onemap.gov.sg/school';
 
   const block = $derived(session.block);
   const hit = $derived(session.place?.hit ?? null);
@@ -90,7 +92,9 @@
       <p class="note">
         These are straight lines from the middle of the block. For Primary 1 registration MOE measures from the school's boundary to the block, and
         the distance category it gives a home is the one that counts.
-        <a href={MOE_DISTANCE} target="_blank" rel="noopener noreferrer">How MOE measures it, and where to check this block</a>
+        <a href={MOE_DISTANCE} target="_blank" rel="noopener noreferrer">MOE's distance bands</a>{' · '}<a href={SCHOOL_QUERY} target="_blank" rel="noopener noreferrer"
+          >Check this block on OneMap's School Query</a
+        >
       </p>
       <Source by="MOE" via="data.gov.sg" href={file.sources.school[0].url} asOf={when(file.sources.school[0])} note="the schools" />
       <Source by="MSF" via="data.gov.sg" href={file.sources.school[1].url} asOf={when(file.sources.school[1])} note="where they are: the student care centre in each" />

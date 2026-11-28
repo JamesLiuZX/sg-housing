@@ -20,7 +20,7 @@ describe('the message that goes with the link', () => {
     const s = demoFlat();
     s.lens = 'sun';
     expect(messageFor(s, URL_)).toBe(
-      `Blk 440A Clementi Ave 3, storey 25, 3-room. In June the living room gets direct afternoon sun 1:20 – 4:25 pm, then Blk 440B shades it. See it: ${URL_}`
+      `Blk 440A Clementi Ave 3, storey 25, 3-room. In a typical layout of this flat type, in June the living room gets direct afternoon sun 1:20 – 4:25 pm, then Blk 440B shades it. See it: ${URL_}`
     );
   });
 

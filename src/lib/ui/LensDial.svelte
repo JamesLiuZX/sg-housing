@@ -9,17 +9,22 @@
     { id: 'rules', label: 'Rules' }
   ];
   const index = $derived(LENSES.findIndex((l) => l.id === lens));
+  let dial = $state<HTMLElement>();
 
+  /** Arrow keys, Home and End choose a lens, and focus goes with the choice, as tabs do. */
   function onkey(e: KeyboardEvent): void {
-    const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-    if (!step) return;
+    const n = LENSES.length;
+    const to =
+      e.key === 'ArrowRight' ? (index + 1) % n : e.key === 'ArrowLeft' ? (index - 1 + n) % n : e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : -1;
+    if (to < 0) return;
     e.preventDefault();
-    onchange(LENSES[(index + step + LENSES.length) % LENSES.length].id);
+    onchange(LENSES[to].id);
+    dial?.querySelectorAll<HTMLElement>('[role=tab]')[to]?.focus();
   }
 </script>
 
 <!-- One control, three positions, switched like the modes of a camera. -->
-<div class="dial glass" role="tablist" aria-label="What to look at" tabindex="-1" onkeydown={onkey}>
+<div class="dial glass" role="tablist" aria-label="What to look at" tabindex="-1" bind:this={dial} onkeydown={onkey}>
   <span class="thumb" style:transform="translateX({index * 100}%)" aria-hidden="true"></span>
   {#each LENSES as l (l.id)}
     <button role="tab" aria-selected={lens === l.id} tabindex={lens === l.id ? 0 : -1} class:on={lens === l.id} onclick={() => onchange(l.id)}>

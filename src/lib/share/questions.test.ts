@@ -91,7 +91,7 @@ describe('the letter', () => {
         'Hello, I am interested in the 3-room flat at Blk 440A Clementi Ave 3, storey 25. Before I view it, may I ask:',
         '',
         "1. Which way does the living room face? By the block's plan it looks north-north-west.",
-        '2. Have any of the listing photos been edited, decluttered or virtually staged? I understand CEA asks agents to say so.',
+        '2. Have any of the listing photos been edited, decluttered or virtually staged? I understand CEA requires listings to represent the flat accurately.',
         '',
         'Thank you.'
       ].join('\n')

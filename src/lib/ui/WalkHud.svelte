@@ -3,6 +3,7 @@
   import { fade, fly } from 'svelte/transition';
   import type { Viewer } from '../engine/Viewer';
   import { boundsOf, frameOf, openingsOf, pointInPoly } from '../plan/geometry';
+  import Disclosure from './Disclosure.svelte';
   import MapCredit from './MapCredit.svelte';
   import { ms } from './motion';
   import { roomView } from './pins';
@@ -42,7 +43,11 @@
   }
   const solid: Seg[] = [];
   const glass: Seg[] = [];
+  // Walls taken down in the Rules lens stay down on the walk, so the map leaves them out as the model does.
+  // svelte-ignore state_referenced_locally
+  const down = new Set(session.removed);
   for (const w of plan.walls) {
+    if (down.has(w.id)) continue;
     const f = frameOf(w);
     const seg = (u0: number, u1: number): string =>
       `M${(w.a[0] + f.dx * u0).toFixed(0)} ${(w.a[1] + f.dy * u0).toFixed(0)}L${(w.a[0] + f.dx * u1).toFixed(0)} ${(w.a[1] + f.dy * u1).toFixed(0)}`;
@@ -133,7 +138,8 @@
       Overview
     </button>
     <!-- The standing disclosure takes over at once from the one the overview had; only the way out waits for the flight. -->
-    <p class="disclose" in:fade={{ duration: ms(200) }} out:fade={{ duration: ms(160) }}>Computer-generated model, not a photograph</p>
+    <!-- The view that looks most like a photograph says, as well, that its layout is typical; it opens how Blk works, as everywhere. -->
+    <p class="disclose" in:fade={{ duration: ms(200) }} out:fade={{ duration: ms(160) }}><Disclosure {session} typical /></p>
     <!-- OneMap's map lies on the ground below the windows. -->
     <div class="credit"><MapCredit shown={session.mapShown} /></div>
   </div>

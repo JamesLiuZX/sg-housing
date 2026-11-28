@@ -73,6 +73,14 @@
     }
   }
 
+  /** Escape closes the sheet also when the control that had focus has gone, and focus has fallen to the page. */
+  function onwindow(e: KeyboardEvent): void {
+    if (!open || e.key !== 'Escape' || e.defaultPrevented) return;
+    if (sheet?.contains(document.activeElement)) return;
+    e.preventDefault();
+    close();
+  }
+
   function down(e: PointerEvent): void {
     dragging = true;
     startY = lastY = e.clientY;
@@ -101,6 +109,8 @@
     return { duration, css: (t: number) => `transform: translateY(${(1 - t) * 100}%)`, easing: (t: number) => 1 - Math.pow(1 - t, 4) };
   }
 </script>
+
+<svelte:window onkeydown={onwindow} />
 
 {#if open}
   <div class="scrim" transition:fade={{ duration: ms(220) }} onclick={close} aria-hidden="true"></div>

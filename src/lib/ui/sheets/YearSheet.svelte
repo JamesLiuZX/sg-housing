@@ -27,6 +27,11 @@
 
   /** The footprints the shade is worked out from: the dataset the block index is built from. */
   const FOOTPRINTS = 'https://data.gov.sg/datasets/d_16b157c52ed637edd6ba1232e026258d/view';
+  /** When the block's property record, which gives the storeys, was read. */
+  const read = $derived.by(() => {
+    const f = session.place?.facts;
+    return f?.status === 'ok' ? new Date(f.fetchedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  });
   /** A viewing is this month. */
   const NOW = new Date().getMonth();
 
@@ -161,7 +166,7 @@
   <p class="method">
     {#if session.placed}
       Worked out on the 21st of each month from the sun's path over Singapore, this flat on storey {session.storey} on the side you chose, and the HDB
-      buildings within 150 m at their recorded heights. Not counted: trees, buildings that are not HDB's, and the block's own ledges and fins within
+      buildings within 150 m in the same postal sector at their recorded heights. Not counted: trees, buildings that are not HDB's, and the block's own ledges and fins within
       {NEAR} m of the flat, where the typical layout stands in for the real one.
     {:else}
       Worked out on the 21st of each month from the sun's path over Singapore, for a typical flat on its own. Choose a block to count the blocks round
@@ -170,7 +175,7 @@
   </p>
   {#if session.placed}
     <Source by="HDB" via="data.gov.sg" href={FOOTPRINTS} note="footprints, HDB Existing Building" />
-    <Source by="HDB" via="data.gov.sg" href={PROPERTY_SOURCE.url} note="storeys, {PROPERTY_SOURCE.name}" />
+    <Source by="HDB" via="data.gov.sg" href={PROPERTY_SOURCE.url} asOf={read ? `read ${read}` : undefined} note="storeys, {PROPERTY_SOURCE.name}" />
   {/if}
 {:else}
   <p class="where">This layout has no windows to the outside, so no direct sun comes in.</p>

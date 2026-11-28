@@ -1,5 +1,5 @@
 import type { BlockFacts, Resale, ResaleSummary } from '../data';
-import { storeyRange, storeyTag, typeWords } from './place';
+import { sqmText, storeyRange, storeyTag, typeWords } from './place';
 
 /**
  * What Blk says about a block's resales: the sales of one flat type, the
@@ -102,19 +102,50 @@ export function spread(sales: readonly Resale[]): Spread | null {
 }
 
 /**
- * Where an asking price sits against the sales of its flat type, in one
- * exact sentence: against the latest sale on the chosen storeys, else the
- * latest of that type anywhere in the block. A comparison, never a verdict.
- * `sales` is the type's sales, newest first.
+ * Two floor areas are the same size of flat within this many square metres,
+ * or 4 per cent of the larger, whichever is more: HDB records areas to the
+ * square metre, and flats of one model differ by a metre or two.
  */
-export function askingSentence(asking: number, sales: readonly Resale[], storey: number, flatType: string): string {
-  const here = sales.find((s) => onStorey(s, storey));
-  const ref = here ?? sales[0];
+export const SAME_SIZE_SQM = 3;
+
+export function sameSize(a: number, b: number): boolean {
+  return a > 0 && b > 0 && Math.abs(a - b) <= Math.max(SAME_SIZE_SQM, 0.04 * Math.max(a, b));
+}
+
+/** The floor area these sales were most often of, m²; between equals, the latest sale's. Null when none records one. */
+export function usualArea(sales: readonly Resale[]): number | null {
+  const counts = new Map<number, number>();
+  for (const s of sales) if (s.floorArea > 0) counts.set(s.floorArea, (counts.get(s.floorArea) ?? 0) + 1);
+  let best: number | null = null;
+  let most = 0;
+  // Sales come newest first, so the first area to reach a count is the latest one with it.
+  for (const s of sales) {
+    const n = counts.get(s.floorArea) ?? 0;
+    if (n > most) [best, most] = [s.floorArea, n];
+  }
+  return best;
+}
+
+/**
+ * Where an asking price sits against the sales of its flat type, in one
+ * exact sentence, like with like: against sales of the same type and the same
+ * size (`area`, m², the flat's; else the size this type was most often sold
+ * at), the latest on the chosen storeys, else the latest in the block. The
+ * sentence names the size and storeys of the sale it compared with. A
+ * comparison, never a verdict. `sales` is the type's sales, newest first.
+ */
+export function askingSentence(asking: number, sales: readonly Resale[], storey: number, flatType: string, area: number | null = null): string {
   const type = typeWords(flatType);
-  if (!ref) return `No ${type} flat in this block has a resale on record since January 2017, so there is no sale to set ${dollars(asking)} against.`;
+  if (!sales.length) return `No ${type} flat in this block has a resale on record since January 2017, so there is no sale to set ${dollars(asking)} against.`;
+  const size = area && area > 0 ? area : usualArea(sales);
+  const like = size ? sales.filter((s) => sameSize(s.floorArea, size)) : [...sales];
+  const here = like.find((s) => onStorey(s, storey));
+  const ref = here ?? like[0];
+  if (!ref) return `No ${type} flat of about ${sqmText(size!)} in this block has a resale on record since January 2017, so there is no sale like it to set ${dollars(asking)} against.`;
   const d = Math.round(asking) - Math.round(ref.price);
   const how = d === 0 ? 'the same as' : `${dollars(d)} ${d > 0 ? 'above' : 'below'}`;
-  const which = here ? 'the last sale on these storeys' : `the last ${type} sale in this block, on ${rangeWords(ref)}`;
+  const flat = ref.floorArea > 0 ? `a ${type} flat of ${sqmText(ref.floorArea)}` : `a ${type} flat`;
+  const which = here ? `the last sale of ${flat} on these storeys` : `the last sale of ${flat} in this block, on ${rangeWords(ref)}`;
   return `${dollars(asking)} is ${how} ${which}, in ${monthLong(ref.month)}.`;
 }
 

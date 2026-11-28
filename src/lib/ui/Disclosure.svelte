@@ -8,10 +8,19 @@
    * be pressed. Its reach for a finger runs down into the space below the
    * line rather than up, so it never covers the controls above it.
    */
-  let { session }: { session: Session } = $props();
+  let {
+    session,
+    typical = false
+  }: {
+    session: Session;
+    /** Where nothing else on screen says the layout is typical (the walk, which looks most like a photograph), the line says so. */
+    typical?: boolean;
+  } = $props();
 </script>
 
-<button class="said" onclick={() => (session.sheet = 'method')} aria-haspopup="dialog" title="How Blk works">Computer-generated model, not a photograph</button>
+<button class="said" onclick={() => (session.sheet = 'method')} aria-haspopup="dialog" title="How Blk works"
+  >{typical ? 'Computer-generated model of a typical layout, not a photograph' : 'Computer-generated model, not a photograph'}</button
+>
 
 <style>
   .said {

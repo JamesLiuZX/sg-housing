@@ -566,10 +566,13 @@ export class MapGround {
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     this.sinceUpload += dt;
+    // Waiting for the next batch to go to the GPU: worth another look next frame, but nothing to draw yet.
     let busy = false;
+    // Something on the table changed and must be drawn: a batch sent to the GPU, a fade, a drawing taking over.
     let fades = false;
 
-    // Tiles that have landed go to the GPU in batches, then fade in.
+    // Tiles that have landed go to the GPU in batches, then fade in. Tiles still on their way need no frames:
+    // each one that lands wakes this loop again (land, and finish for the last).
     const upload = this.sinceUpload >= UPLOAD_GAP;
     for (const f of this.fields)
       for (const s of [f.a, f.b]) {
@@ -579,8 +582,8 @@ export class MapGround {
             s.pending = false;
             for (let i = 0; i < s.state.length; i++) if (s.state[i] === 1) s.state[i] = 2;
             this.sinceUpload = 0;
-          }
-          busy = true;
+            fades = true;
+          } else busy = true;
         }
         const k = dt / (s === f.b && f.a.any ? STYLE_FADE : TILE_FADE);
         for (let i = 0; i < s.state.length; i++)
@@ -588,7 +591,6 @@ export class MapGround {
             s.fade[i] = Math.min(1, s.fade[i] + k);
             fades = true;
           }
-        if (s.ctl) busy = true;
       }
 
     // A drawing that has fully come in over the old one takes its place.
@@ -599,6 +601,7 @@ export class MapGround {
       if (!covers) continue;
       if (!b.any) {
         this.empty(b);
+        fades = true;
         continue;
       }
       f.a.drop();
@@ -616,7 +619,8 @@ export class MapGround {
     }
     if (fades) this.writeFades();
     this.report();
-    if (fades || busy) this.opts.onRepaint();
+    // Only a change is drawn: with tiles slow to come, the picture still settles between them.
+    if (fades) this.opts.onRepaint();
     if (fades || busy) this.raf = requestAnimationFrame(this.step);
   };
 
