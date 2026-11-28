@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { lookupDemo } from '../data/demo';
+import { templates } from '../plan/templates';
 import { verdictFor, wallPlace } from '../sg/rules';
 import { Session } from '../ui/session.svelte';
 import { captionFor, compassWords, messageFor, placeName, sunDayWords, wallWords } from './words';
@@ -55,6 +56,24 @@ describe('the message that goes with the link', () => {
     expect(wallWords(s, solid)).toMatch(/^Structural wall.*: cannot be hacked/i);
     // A parapet is not a wall of the flat, and has no verdict.
     expect(wallWords(s, s.plan.walls.find((w) => w.kind === 'parapet')!)).toBeNull();
+  });
+
+  it('keeps the Rules panel’s conditions: gas walled off from a bedroom, and less certain in an older flat', () => {
+    // wallWords reads the plan, the block's year and the layout's era, as the Rules panel does.
+    const flat = (id: string, yearCompleted: number | null) => {
+      const t = templates.find((x) => x.id === id)!;
+      return { plan: t.plan, template: t, facts: yearCompleted ? { yearCompleted } : null } as unknown as Session;
+    };
+    const kitchenSide = (s: Session) =>
+      s.plan.walls.filter((w) => verdictFor(w, s.plan)?.answer === 'Conditions apply' && w.kind === 'partition' && !w.wet);
+    const newer = flat('improved-3room-65', 2017);
+    const gasWalls = kitchenSide(newer);
+    expect(gasWalls.map((w) => w.id)).toContain('p-bed1-e');
+    for (const w of gasWalls) expect(wallWords(newer, w)).toMatch(/: can come down, with an HDB permit, if gas stays walled off\.$/);
+    expect(kitchenSide(flat('newgen-4room-94', 2017)).map((w) => w.id)).toContain('p-mbr-w');
+    // Blk 19 Ghim Moh Rd was completed in 1976: the same wall, said as less certain.
+    const older = flat('improved-3room-65', 1976);
+    expect(wallWords(older, older.plan.walls.find((w) => w.id === 'p-bed1-e')!)).toMatch(/if gas stays walled off\. Less certain in an older flat\.$/);
   });
 
   it('in the Rules lens with no wall chosen, says what the colours mean', () => {

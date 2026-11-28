@@ -24,13 +24,13 @@ describe('questions for the agent', () => {
 
   it('asks whether the living room looks at what the model has in front of it', () => {
     const s = demoFlat();
-    expect(questionsFor(s, NOV).find((x) => x.id === 'view')!.text).toBe('The living room looks at Blk 440C, about 51 m away. Is that the view from this unit?');
+    expect(questionsFor(s, NOV).find((x) => x.id === 'view')!.text).toBe('In a model of the block, the living room looks at Blk 440C, about 51 m away. Is that the view from this unit?');
     s.setStorey(3);
-    expect(questionsFor(s, NOV).find((x) => x.id === 'view')!.text).toBe('The living room looks at the car park at Blk 440, right outside. Is that the view from this unit?');
+    expect(questionsFor(s, NOV).find((x) => x.id === 'view')!.text).toBe('In a model of the block, the living room looks at the car park at Blk 440, right outside. Is that the view from this unit?');
   });
 
   it('says which way Blk has it facing, in words', () => {
-    expect(questionsFor(demoFlat(), NOV)[0].text).toBe("Which way does the living room face? By the block's plan it looks north-north-west.");
+    expect(questionsFor(demoFlat(), NOV)[0].text).toBe('Which way does the living room face? On the side of the block I picked, it looks north-north-west.');
   });
 
   it("gives the living room's sunniest month, and in a month with sun, the time to come and see it", () => {
@@ -54,7 +54,7 @@ describe('questions for the agent', () => {
     const s = demoFlat();
     let sales = questionsFor(s, NOV).find((x) => x.id === 'sales')!;
     // The 4-room sales on the same storeys are left out: the flat is a 3-room.
-    expect(sales.text).toBe('The last 3-room flat sold in this block on storeys 25 to 27 went for $890,000 (Sep 2026). What is the asking price, and how was it set?');
+    expect(sales.text).toBe('The last 3-room flat sold in this block on storeys 25 to 27 went for $890,000 (69 m², Sep 2026). What is the asking price, and how was it set?');
     expect(sales.source).toMatchObject({ by: 'HDB', via: 'data.gov.sg' });
     expect(sales.source!.href).toContain('d_8b84c4ee58e3cfc0ece0d773c8ca6abc');
     s.asking = 868000;
@@ -66,7 +66,28 @@ describe('questions for the agent', () => {
     const s = demoFlat();
     s.setStorey(3);
     const sales = questionsFor(s, NOV).find((x) => x.id === 'sales')!;
-    expect(sales.text).toBe("HDB's records show no 3-room flat sold in this block around #03 since 2017. What is the asking price based on?");
+    expect(sales.text).toBe("HDB's records show no 3-room flat sold in this block on storeys 1 to 3 since January 2017. What is the asking price based on?");
+  });
+
+  it('reads every sale since 2017, not only the newest 30, before it says none sold on these storeys', () => {
+    const s = demoFlat();
+    const r = s.resales!;
+    // Thirty newer sales elsewhere in the block push the 3-room sale on storeys 25 to 27 out of the newest 30.
+    const newer = Array.from({ length: 30 }, (_, i) => ({ ...r.sales[0], month: '2026-10', storeyRange: '01 TO 03', price: 500000 + i }));
+    const old = { ...r.sales[0], month: '2023-03', storeyRange: '25 TO 27', flatType: '3 ROOM', floorArea: 68, price: 905000 };
+    const sales = [...newer, old];
+    s.place = { ...s.place!, resales: { status: 'ok', data: { ...r, total: sales.length, sales, recent: sales.slice(0, 30) }, fetchedAt: Date.now() } };
+    expect(s.resales!.recent.some((x) => x.storeyRange === '25 TO 27')).toBe(false);
+    const q = questionsFor(s, NOV).find((x) => x.id === 'sales')!;
+    expect(q.text).toBe('The last 3-room flat sold in this block on storeys 25 to 27 went for $905,000 (68 m², Mar 2023). What is the asking price, and how was it set?');
+  });
+
+  it('says nothing of a sale it cannot see when the block has more sales than one search returns', () => {
+    const s = demoFlat();
+    s.setStorey(3);
+    const r = s.resales!;
+    s.place = { ...s.place!, resales: { status: 'ok', data: { ...r, total: r.sales.length + 600 }, fetchedAt: Date.now() } };
+    expect(questionsFor(s, NOV).find((x) => x.id === 'sales')!.text).toBe('What is the asking price based on?');
   });
 
   it('counts the lease as the Sales sheet does, from what the newest sale says was left, with its source and date', () => {
@@ -123,7 +144,7 @@ describe('the letter', () => {
       [
         'Hello, I am interested in the 3-room flat at Blk 440A Clementi Ave 3, storey 25. Before I view it, may I ask:',
         '',
-        "1. Which way does the living room face? By the block's plan it looks north-north-west.",
+        '1. Which way does the living room face? On the side of the block I picked, it looks north-north-west.',
         '2. Have any of the listing photos been edited, decluttered or virtually staged? I understand CEA requires listings to represent the flat accurately.',
         '',
         'Thank you.'

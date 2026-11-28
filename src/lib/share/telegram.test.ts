@@ -10,7 +10,43 @@ async function load(app?: string) {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   vi.resetModules();
+});
+
+/** A page at `hash`: framed by a parent, or with Telegram's app proxy injected, or a plain browser tab. */
+function page(hash: string, how: 'plain' | 'framed' | 'proxy', stored: Map<string, string> = new Map()) {
+  const win: Record<string, unknown> = {};
+  win.parent = how === 'framed' ? {} : win;
+  if (how === 'proxy') win.TelegramWebviewProxy = { postEvent: () => {} };
+  vi.stubGlobal('window', win);
+  vi.stubGlobal('location', { hash, search: '' });
+  vi.stubGlobal('sessionStorage', { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => void stored.set(k, v) });
+  return stored;
+}
+
+describe('telling Telegram from a link', () => {
+  const launch = '#tgWebAppVersion=8.0&tgWebAppPlatform=ios&tgWebAppData=user%3D%7B%22id%22%3A1%7D%26hash%3Dabc';
+
+  it('keeps a browser tab a plain page, whatever its address carries, and keeps nothing of who the person is', async () => {
+    const stored = page(launch, 'plain');
+    expect((await load('')).inTelegram).toBe(false);
+    expect([...stored.values()].join(' ')).not.toMatch(/tgWebAppData|hash=|id/);
+  });
+
+  it('is a Mini App when Telegram frames it or injects its proxy, and remembers only the client and its version', async () => {
+    const stored = page(launch, 'framed');
+    const t = await load('');
+    expect(t.inTelegram).toBe(true);
+    expect(t.atLeast('7.0')).toBe(true);
+    expect([...stored.values()]).toEqual(['tgWebAppVersion=8.0&tgWebAppPlatform=ios']);
+    // A later load in Telegram's app, the address now plain: the proxy says Telegram, the tab remembers the version.
+    page('', 'proxy', stored);
+    expect((await load('')).atLeast('8.0')).toBe(true);
+    // The same remembered tab, left for a plain browser page: not Telegram.
+    page('', 'plain', stored);
+    expect((await load('')).inTelegram).toBe(false);
+  });
 });
 
 describe('outside Telegram', () => {

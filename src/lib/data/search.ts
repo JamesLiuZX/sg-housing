@@ -192,6 +192,12 @@ interface Span {
   typo: boolean;
 }
 
+/**
+ * HDB's short forms of street types (RD, PL, DR, ST ...). Typed, they are the word itself, never initials: read as
+ * initials, the RD of "Orchard Road" was R(IVERVALE) D(R), and every "... Road" listed Rivervale Drive.
+ */
+const STREET_TYPES: ReadonlySet<string> = new Set(Object.values(HDB_ABBREVIATIONS));
+
 /** The street's words spelled from `start`, as far as the query goes. */
 function align(p: Prepared, keys: string[], q: string[], start: number): Span | null {
   let qi = start;
@@ -207,17 +213,18 @@ function align(p: Prepared, keys: string[], q: string[], start: number): Span | 
     }
     // One word for two or three of HDB's: RACECOURSE for RACE COURSE, or their initials as people write them, AMK for ANG MO KIO.
     let joined = 0;
+    const initials = /^[A-Z]+$/.test(t) && !STREET_TYPES.has(t);
     for (let n = 2; n <= 3 && si + n <= keys.length && !joined; n++) {
       const run = keys.slice(si, si + n);
-      if (t === run.join('') || (t.length === n && /^[A-Z]+$/.test(t) && run.every((k, j) => k[0] === t[j] && /^[A-Z]/.test(k)))) joined = n;
+      if (t === run.join('') || (initials && t.length === n && run.every((k, j) => k[0] === t[j] && /^[A-Z]/.test(k)))) joined = n;
     }
     if (joined) {
       qi++;
       si += joined;
       continue;
     }
-    // The word being typed.
-    if (qi === q.length - 1 && keys[si].startsWith(t)) {
+    // The word being typed; a street type is a whole word ("Place" is PL, never the start of PLANTATION).
+    if (qi === q.length - 1 && !STREET_TYPES.has(t) && keys[si].startsWith(t)) {
       qi++;
       si++;
       partial = true;

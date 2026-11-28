@@ -2,6 +2,7 @@
   import { fade } from 'svelte/transition';
   import { PROPERTY_SOURCE } from '../../data';
   import type { Viewer } from '../../engine/Viewer';
+  import { roomWords } from '../../sg/outlook';
   import { NEAR } from '../../sg/shade';
   import { clock, sunTimes } from '../../sg/solar';
   import { MONTHS, MONTHS_LONG, clockRange, shortName } from '../format';
@@ -127,7 +128,7 @@
       </svg>
     {/if}
     <table class="visually-hidden">
-      <caption>Direct sun in {room.name.toLowerCase()} on the 21st of each month, and what shades it</caption>
+      <caption>Direct sun in {roomWords(room.name)} on the 21st of each month, and what shades it</caption>
       <thead>
         <tr><th scope="col">Month</th><th scope="col">Direct sun</th><th scope="col">Shaded by</th></tr>
       </thead>
@@ -340,8 +341,8 @@
     }
   }
   .moment .what {
-    font: 600 11px/1 var(--font-mark);
-    letter-spacing: 0.06em;
+    font: var(--sheet-label);
+    letter-spacing: var(--sheet-label-track);
     text-transform: uppercase;
     color: var(--ink-2);
   }

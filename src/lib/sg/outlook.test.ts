@@ -25,6 +25,7 @@ import {
   outlookOf,
   roomFacings,
   roomOutlook,
+  roomWords,
   unbroken,
   viewQuestion,
   type Outlook,
@@ -414,7 +415,7 @@ describe('the question for the agent', () => {
 
   it('names what stands in front of the living room and how far, and asks if that is the view', () => {
     const { view, plan } = look(block, west, 5, known);
-    expect(viewQuestion(plan, view)).toBe('The living room looks at Blk 2, about 30 m away. Is that the view from this unit?');
+    expect(viewQuestion(plan, view)).toBe('In a model of the block, the living room looks at Blk 2, about 30 m away. Is that the view from this unit?');
   });
 
   it('over the roofs, says only that the model has no block in front, and asks what is there', () => {
@@ -430,7 +431,7 @@ describe('the question for the agent', () => {
     )!;
     const { view, plan } = look(court, facade, 3, { storeys: 12 });
     const d = Math.round(living(view, plan).seen[0].near);
-    expect(viewQuestion(plan, view)).toBe(`The living room faces the block's own wing, about ${d} m away. Is that the view from this unit?`);
+    expect(viewQuestion(plan, view)).toBe(`In a model of the block, the living room faces the block's own wing, about ${d} m away. Is that the view from this unit?`);
   });
 
   it('asks about the corridor when the living room window opens onto it, placed or typical', () => {
@@ -549,5 +550,15 @@ describe('a real case: Blk 440A Clementi Ave 3, from the bundled snapshot', () =
       const kitchen = roomOutlook(at(storey), plan, 'kitchen')!;
       expect(kitchen.ahead.inside).toBe(true);
     }
+  });
+});
+
+describe('roomWords', () => {
+  it('names a room as a sentence does, keeping WC an abbreviation', () => {
+    expect(roomWords('WC')).toBe('the WC');
+    expect(roomWords('Bath/WC 2')).toBe('the bath/WC 2');
+    expect(roomWords('Living')).toBe('the living room');
+    expect(roomWords('Bedroom 2')).toBe('bedroom 2');
+    expect(roomWords('Kitchen extension')).toBe('the kitchen extension');
   });
 });

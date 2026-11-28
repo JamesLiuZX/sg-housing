@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bearingDiff, bearingOf, facadeFacing, facades, outwardBearing } from './facades';
+import { bearingDiff, bearingOf, deepestPoint, facadeFacing, facades, flatsInPlan, FLATS_DEPTH, outwardBearing } from './facades';
 import { footprintOf } from './shard';
 import type { Ring, XY } from './types';
 
@@ -167,5 +167,37 @@ describe('facades', () => {
     expect(facadeFacing(f, 205)!.bearing).toBeCloseTo(200, 9);
     expect(facadeFacing(f, 0)!.bearing).toBeCloseTo(20, 9);
     expect(facadeFacing([], 0)).toBeNull();
+  });
+});
+
+describe('a block of flats in plan', () => {
+  const part = (outer: Ring) => [{ outer, holes: [] }];
+  const box = (w: number, d: number): Ring => [
+    [0, 0],
+    [w, 0],
+    [w, d],
+    [0, d]
+  ];
+
+  it('is large and nowhere deep: a slab is, a car park and a pavilion are not', () => {
+    // A 60 by 12 m slab: its middle is 6 m from a wall.
+    expect(deepestPoint(part(box(60, 12))).d).toBeCloseTo(6, 0);
+    expect(flatsInPlan(720, deepestPoint(part(box(60, 12))).d)).toBe(true);
+    // A 40 by 80 m car park: 20 m deep.
+    expect(flatsInPlan(3200, deepestPoint(part(box(40, 80))).d)).toBe(false);
+    // A 15 by 15 m pavilion: too small.
+    expect(flatsInPlan(225, deepestPoint(part(box(15, 15))).d)).toBe(false);
+  });
+
+  it('counts a courtyard as outside, so a ring of flats round one is shallow', () => {
+    const outer = box(60, 60);
+    const court: Ring = [
+      [12, 12],
+      [12, 48],
+      [48, 48],
+      [48, 12]
+    ];
+    expect(deepestPoint([{ outer, holes: [court] }]).d).toBeLessThan(FLATS_DEPTH);
+    expect(deepestPoint(part(outer)).d).toBeGreaterThan(FLATS_DEPTH);
   });
 });

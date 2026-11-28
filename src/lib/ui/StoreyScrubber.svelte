@@ -1,8 +1,8 @@
 <script lang="ts">
   import { fade } from 'svelte/transition';
   import { ms } from './motion';
-  import { monthYear, money, typeWords } from './place';
-  import { dollars, monthLong, onStorey, rangeWords, soldBands, typeSales } from './sales';
+  import { monthYear, storeyRange, typeWords } from './place';
+  import { dollars, monthLong, onStorey, soldBands, typeSales } from './sales';
   import type { Session } from './session.svelte';
 
   /**
@@ -27,10 +27,15 @@
   /** The latest sale of the type on the range of storeys the thumb is on. */
   const here = $derived(sales.find((s) => onStorey(s, storey)) ?? null);
   const hereBand = $derived(here ? sold.find(([a, b]) => storey >= a && storey <= b) : null);
+  /** A sale's storeys in a sentence, "storeys 13 to 15": "#13" is a label, not a word to be read out. */
+  const storeysWords = (s: { storeyRange: string }) => {
+    const g = storeyRange(s.storeyRange);
+    return g ? `storeys ${g[0]} to ${g[1]}` : s.storeyRange.toLowerCase();
+  };
   // The block's height is said only when HDB's record gives it; a stand-in height is the model's, not a fact.
   const valueText = $derived(
     (session.storeysKnown ? `Storey ${storey} of ${n}` : `Storey ${storey}`) +
-      (tag && here && flatType ? `; last ${typeWords(flatType)} resale on ${rangeWords(here)}, ${dollars(here.price)}, ${monthLong(here.month)}` : '')
+      (tag && here && flatType ? `; last ${typeWords(flatType)} resale on ${storeysWords(here)}, ${dollars(here.price)}, ${monthLong(here.month)}` : '')
   );
 
   let rail = $state<HTMLElement>();
@@ -83,11 +88,21 @@
 
 <div class="storeys" class:tag class:held>
   {#if tag && here && h > 0}
-    <!-- The price of this height, beside the finger. Read out with the slider's value. -->
-    <p class="price" aria-hidden="true" data-avoid style:transform="translateY({y(storey).toFixed(1)}px)" transition:fade={{ duration: ms(160) }}>
-      <span class="p num">{money(here.price)}</span>
+    <!-- The price of this height, beside the finger; a tap opens every sale, with its source. A screen reader hears it in the
+         slider's value, and a keyboard opens the same sheet from Sales under the block's name, so it is a pointer's shortcut only. -->
+    <button
+      class="price"
+      type="button"
+      tabindex="-1"
+      aria-hidden="true"
+      data-avoid
+      style:transform="translateY({y(storey).toFixed(1)}px)"
+      transition:fade={{ duration: ms(160) }}
+      onclick={() => (session.sheet = 'sales')}
+    >
+      <span class="p num">{dollars(here.price)}</span>
       <span class="m num">{monthYear(here.month)}</span>
-    </p>
+    </button>
   {/if}
   <div
     class="rail"
@@ -233,12 +248,23 @@
     -webkit-backdrop-filter: blur(12px) saturate(1.3);
     backdrop-filter: blur(12px) saturate(1.3);
     line-height: 1.2;
+    text-align: right;
     white-space: nowrap;
-    pointer-events: none;
+    pointer-events: auto;
     transition: transform 220ms var(--spring-snappy);
+  }
+  /* 44 px to the finger, round a tag a little smaller. */
+  .price::before {
+    content: '';
+    position: absolute;
+    inset: -5px -4px;
+  }
+  .price:active .p {
+    opacity: 0.7;
   }
   .held .price {
     transition-duration: 60ms;
+    pointer-events: none;
   }
   .p {
     font-size: 13px;

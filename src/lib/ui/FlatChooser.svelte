@@ -71,12 +71,12 @@
       {#if missing}
         <strong>Blk has no layout for this flat type yet.</strong> {missing}
       {:else if good}
-        <strong>Typical layout</strong> for this flat type, not this block's own floor plan.
+        <strong>Typical layout</strong> for this flat type, not this flat's own floor plan.
       {:else if candidate}
         <button class="why" aria-expanded={why} onclick={() => (why = !why)}>
           <strong>Closest typical layout</strong>
           <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.6" /><path d="M7 6.3v3.4M7 4.3v.2" /></svg>
-        </button>, not this block's own floor plan.
+        </button>, not this flat's own floor plan.
       {/if}
     </p>
     {#if !missing}

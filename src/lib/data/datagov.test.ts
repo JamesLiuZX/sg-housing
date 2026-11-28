@@ -101,6 +101,11 @@ describe('toFacts', () => {
       ]
     });
   });
+
+  it('reads a height past any HDB block’s as unknown, never as HDB’s fact', () => {
+    for (const bad of ['999', '0', '-3', '', 'ten']) expect(toFacts({ ...FACTS_440A, max_floor_lvl: bad }).storeys).toBe(0);
+    expect(toFacts({ ...FACTS_440A, max_floor_lvl: '50' }).storeys).toBe(50);
+  });
 });
 
 describe('summariseResales', () => {
@@ -138,6 +143,47 @@ describe('summariseResales', () => {
 
   it('is empty, not missing, for a block nobody has resold', () => {
     expect(summariseResales('101A', 'TENGAH DR', [])).toMatchObject({ total: 0, recent: [], sales: [], layouts: [], leaseStart: null, town: '' });
+  });
+});
+
+describe('lookups the person has left', () => {
+  const blkOf = (c: Call) => filters(c).blk_no;
+
+  it('stop, and give their place in data.gov.sg’s queue to the block wanted now', async () => {
+    vi.useFakeTimers();
+    try {
+      // Two searches per ten seconds, so blocks 3 and 4 have to queue.
+      configureDataGov({ ratePer10s: 2 });
+      // data.gov.sg answering in 200 ms.
+      const calls = mockFetch(
+        (url) => new Promise((done) => setTimeout(() => done(datastore([{ ...FACTS_440A, blk_no: JSON.parse(url.searchParams.get('filters')!).blk_no }])), 200))
+      );
+      // Four blocks picked and left in turn, as App.svelte's pick() aborts the last; the fifth is the one wanted.
+      for (const blk of ['1', '2', '3', '4']) {
+        const left = new AbortController();
+        const p = blockFacts(blk, 'CLEMENTI AVE 3', { signal: left.signal });
+        await vi.advanceTimersByTimeAsync(0);
+        left.abort();
+        expect(await p).toEqual({ status: 'aborted' });
+      }
+      const wanted = blockFacts('5', 'CLEMENTI AVE 3');
+      // It goes at the first free slot, ten seconds after the first two, not behind blocks 3 and 4, and is answered 200 ms later.
+      await vi.advanceTimersByTimeAsync(10_400);
+      expect(await wanted).toMatchObject({ status: 'ok', data: { blk: '5' } });
+      expect(calls.map(blkOf)).toEqual(['1', '2', '5']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('still answer whoever waits when one caller gives up', async () => {
+    mockFetch(() => datastore([FACTS_440A]));
+    const gives = new AbortController();
+    const one = blockFacts('440A', 'CLEMENTI AVE 3', { signal: gives.signal });
+    const other = blockFacts('440A', 'CLEMENTI AVE 3');
+    gives.abort();
+    expect(await one).toEqual({ status: 'aborted' });
+    expect(await other).toMatchObject({ status: 'ok', data: { storeys: 30 } });
   });
 });
 

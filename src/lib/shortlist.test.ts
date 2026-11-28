@@ -109,6 +109,27 @@ describe('saving', () => {
       expect(readStore(raw)).toEqual({ list: [], last: null });
     }
   });
+
+  it('drops a record whose nested parts are damaged, and keeps the good ones', () => {
+    const good = savedOf(demoFlat(), { now: 1 })!;
+    // The record that once blanked the page: a place with no street and no position.
+    const noRoad = { key: 'postal=121440&storey=25', savedAt: 1, seenAt: 1, flatType: '4 ROOM', area: 93, facing: { deg: 1, point: 'N' }, place: { postal: '121440', blk: '440A' } };
+    const bad = [
+      noRoad,
+      { ...good, key: 'a', facing: {} },
+      { ...good, key: 'b', sun: { months: 'all', most: 1, month: 5 } },
+      { ...good, key: 'c', lastSale: { price: '900000', month: '2026-09', storeys: '25 TO 27' } },
+      { ...good, key: 'd', lease: { start: 2018, end: 2117 } },
+      { ...good, key: 'e', view: { m: 30 } },
+      { ...good, key: 'f', storey: '25' }
+    ];
+    const read = readStore(JSON.stringify({ v: 1, list: [...bad, good], last: noRoad }));
+    expect(read.list.map((x) => x.key)).toEqual([good.key]);
+    expect(read.last).toBeNull();
+    // A record saved before the lease and the view were kept still reads.
+    const { lease: _l, view: _v, ...older } = good;
+    expect(readStore(JSON.stringify({ v: 1, list: [older], last: older })).list).toHaveLength(1);
+  });
 });
 
 describe('what a saved flat keeps', () => {
@@ -125,6 +146,17 @@ describe('what a saved flat keeps', () => {
     expect(saved.completed).toBe(demo.facts.data.yearCompleted);
     expect(saved.facing).toEqual({ deg: s.facing.deg, point: s.facing.point });
     expect(saved.sun?.placed).toBe(true);
+  });
+
+  it('keeps the type’s last sale even when it is older than the block’s newest 30', () => {
+    const s = demoFlat();
+    const r = s.resales!;
+    const other = s.option!.flatType === '4 ROOM' ? '3 ROOM' : '4 ROOM';
+    const newer = Array.from({ length: 30 }, () => ({ ...r.sales[0], flatType: other, month: '2026-10' }));
+    const old = { ...r.sales[0], flatType: s.option!.flatType, month: '2022-04', storeyRange: '10 TO 12', price: 610000, floorArea: 68 };
+    const sales = [...newer, old];
+    s.place = { ...s.place!, resales: { status: 'ok', data: { ...r, total: sales.length, sales, recent: sales.slice(0, 30) }, fetchedAt: 1 } };
+    expect(savedOf(s, { now: 1 })!.lastSale).toEqual({ price: 610000, month: '2022-04', storeys: '10 TO 12', area: 68 });
   });
 
   it('works out the living room’s afternoon sun from the session’s year', () => {

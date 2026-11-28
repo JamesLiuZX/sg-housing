@@ -8,7 +8,7 @@ import { mirror } from '../plan/mirror';
 import { templates } from '../plan/templates';
 import type { Plan } from '../plan/types';
 import { windowAspects } from '../sg/solar';
-import { facadeNormal, placeSite } from './placement';
+import { facadeNormal, placeSite, windowSides } from './placement';
 import { floorY } from './site';
 
 const DEG = Math.PI / 180;
@@ -83,6 +83,24 @@ describe('standing the flat in its block', () => {
         expect(sun.dot(win.normal)).toBeGreaterThan(1 - 1e-9);
       });
     }
+
+  for (const plan of plans)
+    it(`${plan.id}: the side its living room looks out of has an outside window, and an inside window counts for none`, () => {
+      const main = mainFacade(plan)!;
+      const sides = windowSides(plan);
+      const want = Math.abs(main.out[0]) >= Math.abs(main.out[1]) ? (main.out[0] > 0 ? 'maxX' : 'minX') : main.out[1] > 0 ? 'maxZ' : 'minZ';
+      expect(sides[want]).toBe(true);
+      // Drawn inside a much larger outline, every window sits between two parts of the flat and looks out nowhere.
+      const b = boundsOf(plan);
+      const big: [number, number][] = [
+        [b.minX - 1e5, b.minY - 1e5],
+        [b.maxX + 1e5, b.minY - 1e5],
+        [b.maxX + 1e5, b.maxY + 1e5],
+        [b.minX - 1e5, b.maxY + 1e5]
+      ];
+      expect(windowSides({ ...plan, outline: big })).toEqual({ minX: false, maxX: false, minZ: false, maxZ: false });
+      expect(windowSides({ ...plan, openings: plan.openings.filter((o) => o.type !== 'window') })).toEqual({ minX: false, maxX: false, minZ: false, maxZ: false });
+    });
 
   it('keeps the flat on the facade when the tap is at its very end', () => {
     const plan = templates[0].plan;

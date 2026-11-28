@@ -7,7 +7,7 @@
  * the wall segments that actually run that way.
  */
 
-import type { Facade, Footprint, Ring, XY } from './types';
+import type { Facade, Footprint, Part, Ring, XY } from './types';
 
 /**
  * The defaults were tuned by eye on a few dozen real footprints across towns:
@@ -328,5 +328,62 @@ export function facades(shape: Footprint | Ring, options: FacadeOptions = {}): F
 export function facadeFacing(list: Facade[], bearing: number): Facade | null {
   let best: Facade | null = null;
   for (const f of list) if (!best || bearingDiff(f.bearing, bearing) < bearingDiff(best.bearing, bearing)) best = f;
+  return best;
+}
+
+// ── A block of flats in plan ────────────────────────────────────────────────
+
+/**
+ * A block of flats in plan, for a building HDB's records have not been read
+ * for yet: at least this large, m², and nowhere deeper than this from a wall,
+ * metres. Four in five HDB buildings hold flats. Of the neighbours of four
+ * estates whose records were read (November 2026), all 24 blocks of flats
+ * were over 500 m² and at most 10.4 m deep, every car park was 15 m deep or
+ * more, and the pavilions were under 250 m². The drawing (engine/site.ts) and
+ * the sun's shade (sg/shade.ts) decide by this one rule, so the parapet that
+ * stops the sun is the parapet that is drawn.
+ */
+export const FLATS_AREA = 450;
+export const FLATS_DEPTH = 11;
+
+/** Whether a building whose kind is not on record has a block of flats' plan: `area` m², `depth` its deepestPoint's `d`. */
+export function flatsInPlan(area: number, depth: number): boolean {
+  return area >= FLATS_AREA && depth <= FLATS_DEPTH;
+}
+
+/** Even-odd test against every ring, so courtyards count as outside. */
+function insideRings(x: number, y: number, all: Ring[]): boolean {
+  let hit = false;
+  for (const r of all)
+    for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+      const [xi, yi] = r[i];
+      const [xj, yj] = r[j];
+      if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) hit = !hit;
+    }
+  return hit;
+}
+
+/**
+ * The point deepest inside a footprint (x east, y north, metres), where a lift
+ * core would stand, and how far it is from any wall; `samples` across its
+ * narrow side. The same sampling as engine/site.ts uses to draw a neighbour.
+ */
+export function deepestPoint(parts: readonly Part[], samples = 20): { x: number; y: number; d: number } {
+  const all = parts.flatMap((p) => [p.outer, ...p.holes]);
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const [x, y] of parts[0]?.outer ?? []) [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
+  const step = Math.max(0.5, Math.min(x1 - x0, y1 - y0) / samples);
+  let best = { x: 0, y: 0, d: 0 };
+  if (!Number.isFinite(step)) return best;
+  for (let y = y0 + step / 2; y < y1; y += step)
+    for (let x = x0 + step / 2; x < x1; x += step) {
+      if (!insideRings(x, y, all)) continue;
+      let d = Infinity;
+      for (const r of all) for (let i = 0; i < r.length; i++) d = Math.min(d, distToSegment([x, y], r[i], r[(i + 1) % r.length]));
+      if (d > best.d) best = { x, y, d };
+    }
   return best;
 }

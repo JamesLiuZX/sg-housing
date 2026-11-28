@@ -204,7 +204,7 @@ export interface BlockFacts {
   blk: string;
   /** Street as HDB spells it, e.g. "CLEMENTI AVE 3". */
   street: string;
-  /** Highest floor level. */
+  /** Highest floor level; 0 when the record gives none, or one past any HDB block's (more than 60). */
   storeys: number;
   yearCompleted: number;
   dwellingUnits: number;

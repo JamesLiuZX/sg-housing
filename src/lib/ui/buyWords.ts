@@ -47,7 +47,8 @@ export function coverWords(c: Cover): { lasts: string; rule: Said } {
       return {
         lasts: `${lasts}: too near 95 to say from an age in years.`,
         rule: {
-          text: 'CPF Board pro-rates CPF use when the lease cannot last the youngest buyer until 95. Its housing usage calculator works it out from the exact dates.',
+          // Nothing Blk read says what the calculator asks for, so the sentence says only what it is for.
+          text: 'CPF Board pro-rates CPF use when the lease cannot last the youngest buyer until 95. Its housing usage calculator works out how much can be used.',
           sources: [SOURCES.cpfUse, SOURCES.cpfCalculator]
         }
       };
@@ -62,7 +63,7 @@ export const LOAN: Said = {
 
 /** Where another home (`name`, "Blk 19 Ghim Moh Rd") falls against the grant's 4 km, in one sentence. */
 export function phgWords(km: number, name: string, same = false): string {
-  if (same) return `${name} is this block: within ${PHG_KM} km, as near as can be.`;
+  if (same) return `${name} is this block: within ${PHG_KM} km.`;
   const d = `${name} is ${kmWords(km)} in a straight line from this block`;
   switch (phgSide(km)) {
     case 'inside':

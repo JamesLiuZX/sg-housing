@@ -12,7 +12,8 @@ export function sunIsUp(sun: Sun): boolean {
 
 /** A room's name as it reads in the middle of a sentence. */
 function inSentence(name: string): string {
-  const n = name.toLowerCase();
+  // WC stays an abbreviation in a sentence: "the WC", "the bath/WC 2".
+  const n = name.toLowerCase().replace(/\bwc\b/g, 'WC');
   if (n === 'living') return 'the living room';
   if (n === 'dining') return 'the dining area';
   if (n === 'bath') return 'the common bath';
@@ -111,7 +112,8 @@ export function sunSummary(plan: Plan, now: readonly RoomNow[], day: DaySun, sun
       return !!s && s[0] === span[0] && s[1] === span[1];
     });
     if (span && shared) {
-      const out = `Direct sun in ${joinList(names)} ${clockRange(span[0], span[1])}.`;
+      // "from 1:20 to 4:35 pm": a room's own number never runs into the time ("bedroom 2 1:20").
+      const out = `Direct sun in ${joinList(names)} from ${clockRange(span[0], span[1]).replace(' – ', ' to ')}.`;
       return after ? `${out} ${capital(buildingName(after.by))} shades ${many ? 'them' : 'it'} after that${estimated(after.by)}.` : out;
     }
     const out = `Direct sun now in ${joinList(names)}.`;

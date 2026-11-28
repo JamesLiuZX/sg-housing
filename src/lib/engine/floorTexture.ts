@@ -367,8 +367,13 @@ function stampItems(plan: Plan, m: Mask): void {
  * Soft shading where walls and furniture meet the floor, in one small grey
  * image over the whole plan. That shading is what makes the model read as an
  * object with weight, and it costs nothing to draw.
+ *
+ * With `over`, an earlier bake of the same flat, only the walls' shading is
+ * made again, into that bake's own image, and the furniture's is kept: for
+ * walls taken down or put back, which change neither the furniture nor the
+ * flat's bounds. It costs about half a whole bake.
  */
-export function bakeFloor(plan: Plan): FloorBake {
+export function bakeFloor(plan: Plan, over?: FloorBake): FloorBake {
   const b = boundsOf(plan);
   const pad = 400;
   const minX = b.minX - pad;
@@ -378,6 +383,7 @@ export function bakeFloor(plan: Plan): FloorBake {
 
   // Two scales of contact shading: a tight line where things touch, and a wide soft dimming.
   const k = 0.05;
+  const into = over && over.minX === minX && over.minY === minY && over.sizeX === sizeX && over.sizeY === sizeY ? over.ao : null;
   const contact = (stamp: (m: Mask) => void): Float32Array => {
     const tight = new Mask(minX, minY, sizeX, sizeY, k);
     stamp(tight);
@@ -387,15 +393,17 @@ export function bakeFloor(plan: Plan): FloorBake {
     return tight.data.map((t, i) => Math.max(0, 1 - 0.36 * Math.min(1, t * 1.3) - 0.3 * Math.min(1, wide[i] * 1.2)));
   };
   const byWalls = contact((m) => stampWalls(plan, m));
-  const byItems = contact((m) => stampItems(plan, m));
-  const ao = document.createElement('canvas');
-  ao.width = Math.ceil(sizeX * k);
-  ao.height = Math.ceil(sizeY * k);
+  const byItems = into ? null : contact((m) => stampItems(plan, m));
+  const ao = into ?? document.createElement('canvas');
+  if (!into) {
+    ao.width = Math.ceil(sizeX * k);
+    ao.height = Math.ceil(sizeY * k);
+  }
   const actx = ao.getContext('2d')!;
-  const img = actx.createImageData(ao.width, ao.height);
+  const img = into ? actx.getImageData(0, 0, ao.width, ao.height) : actx.createImageData(ao.width, ao.height);
   for (let i = 0; i < byWalls.length; i++) {
     img.data[i * 4] = Math.round(255 * byWalls[i]);
-    img.data[i * 4 + 1] = Math.round(255 * byItems[i]);
+    if (byItems) img.data[i * 4 + 1] = Math.round(255 * byItems[i]);
     img.data[i * 4 + 3] = 255;
   }
   actx.putImageData(img, 0, 0);

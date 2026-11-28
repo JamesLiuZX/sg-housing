@@ -2,7 +2,7 @@
 
 **A showflat for every flat.** Type a Singapore block address or drop in a floor plan, and walk through a true-to-scale model of that HDB flat: where the real sun falls, which walls HDB would let you remove, and a link you can send to the family chat.
 
-Status: milestone 1 built. One hero flat (a typical 4-room BTO layout), walls that rise from the plan, three lenses (Space, Sun, Rules), walk mode and the real Singapore sun. Address lookup and other flat types come next.
+Status, 28 November 2026: live at [blk-sg.vercel.app](https://blk-sg.vercel.app). Any HDB block found by address or postal code, on the device; the block in 3D on OneMap's street map among its real neighbours; nine typical layouts of Blk's own drawing; three lenses (Space, Sun with the neighbouring blocks' shade, Rules with walls that come down); the block's resales, lease, buying rules and what is near it, each with its source; a flat sent as a link, questions for the agent, a shortlist on the device. What is not built yet is in the [product plan](docs/02-product-plan.md), section 10.
 
 - [Research brief](docs/01-research.md): where buyers, sellers and agents get stuck, what already exists, and which government data is usable today.
 - [Product plan](docs/02-product-plan.md): what gets built, what does not, design direction, architecture and roadmap.
@@ -54,8 +54,14 @@ Blk needs no account, key or login with anyone. What it uses:
 | Every block's street name | data.gov.sg, HDB Property Information, joined to the footprints (below) | bundled: `public/blocks/addresses.json` |
 | Address search | the bundled address list, searched on the device | each keystroke; nothing typed is sent anywhere |
 | A block's storeys, year and flats; its neighbours' heights | data.gov.sg, HDB Property Information | live, no key |
-| Resale prices | data.gov.sg, Resale flat prices | live, no key |
+| Resale prices, in the block and across its town | data.gov.sg, Resale flat prices | live, no key |
+| The town's median rent | data.gov.sg, HDB's Median Rent by Town and Flat Type | live, no key |
+| An agent's registration, when the person checks one | data.gov.sg, CEA Salesperson Information | live, no key |
+| What is near: MRT stations and planned ones, schools, pre-schools, hawker centres, parks, car parks | data.gov.sg datasets of LTA, MOE, MSF, ECDA, NEA, NParks, HDB and URA (credited in the method sheet) | bundled: `npm run around` writes `public/around/` |
+| Car park lots free now, the two-hour forecast, dengue clusters | data.gov.sg, HDB and NEA's real-time data | live, no key |
 | The street map under the block | OneMap map tiles (credited on screen) | live, no key |
+
+On Blk's own site every data.gov.sg request goes through its gateway (`/api/gov`, Hosting above), which allows only the endpoints in `src/lib/data/gateway.ts`; elsewhere the browser asks data.gov.sg directly.
 
 **What broke on 28 November 2026.** OneMap's search API began answering `401 Unauthorized` to every request without a token. Blk used it to turn typed text and `?postal=` links into addresses, and to find the streets of a block's neighbours, so every block except the bundled demo stopped being reachable. Tokens are personal to a OneMap account and last three days, so a static site cannot hold one.
 

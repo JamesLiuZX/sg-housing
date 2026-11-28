@@ -198,6 +198,20 @@
     inset: 0;
     pointer-events: none;
   }
+  /*
+   * The ceiling, under the way out, the standing line and the plan: a room's fan or light hangs right there on a phone.
+   * The top of the view fades into the paper behind them, as the scene does under the block stage's band, so the words
+   * are read on paper and not through a fitting. The room below the ceiling line is untouched.
+   */
+  .hud::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: calc(var(--safe-t) + 172px);
+    background: linear-gradient(to bottom, rgb(var(--surface-rgb) / 0.8), rgb(var(--surface-rgb) / 0.55) 55%, rgb(var(--surface-rgb) / 0));
+    pointer-events: none;
+    animation: fade-in 600ms var(--ease-out) both;
+  }
 
   .corner {
     position: absolute;

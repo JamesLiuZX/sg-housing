@@ -15,7 +15,7 @@ import { GONE_Y, PAL, STUB, col, cutTop, installToneMapping, makeUniforms, type 
 import { Nav, type P2 } from './nav';
 import { WallMarks } from './opened';
 import { Outdoors } from './outdoors';
-import { placeSite, type Unit } from './placement';
+import { placeSite, windowSides, type Unit } from './placement';
 import { FloorMirror } from './reflection';
 import { GROUND, PLATE, PLATE_INSIDE, STAGE_HAZE, STOREY, buildSite, floorY, litAt, storeyAt, type BlockSite, type SiteModel } from './site';
 import { skyStops } from './sky';
@@ -109,6 +109,14 @@ const NUMBER_SEEN = 0.6;
  * looking due south most of all; any view looking north of that is as good.
  */
 const MAP_UPRIGHT = 0.35;
+/**
+ * And to see the block broadside rather than end on: weighed against the
+ * squared shortfall of its width across the view from the widest it can be.
+ * A slab seen end on is a sliver beside neighbours seen broadside, which then
+ * read as the subject; and its number, painted on an end wall, still reads
+ * from three-quarter on.
+ */
+const WIDTH_SEEN = 0.6;
 /** The sun on the site against the sun in the flat: the blocks are white card far from the camera, and would bleach. */
 const SITE_SUN = 0.45;
 /** Seconds for the view out of the windows to clear once the walk has landed. */
@@ -132,6 +140,14 @@ const STAGE_HAZE_NIGHT = 0.6;
 const STAGE_HAZE_DAY = 0.3;
 /** How far round the flat its own block is left out, seen from inside: clear of the outer walls, slabs and ledges. Metres. */
 const HIDE_MARGIN = 0.4;
+/**
+ * And how far further out in front of its outside windows. A side of a block
+ * is the long run of its footprint, with steps of up to 2.5 m riding along
+ * (facades.ts), and the flat stands on that run's line: so the real wall can
+ * stand up to that far proud of the line, straight outside a window, where
+ * the real flat has open air. A wing of the block further off stays.
+ */
+const HIDE_FRONT = 2.5;
 /** Width of the edge of a block's shadow seen from inside, metres. */
 const WALK_SITE_SOFT = 0.5;
 /**
@@ -167,6 +183,15 @@ const SETTLE_DELAY = 110;
  * only has to join neighbouring samples' edges.
  */
 const SETTLED_SOFT = 0.7;
+/**
+ * The orbit by keys, with the model focused: a press of an arrow turns it
+ * this far across, or tilts it this far, radians, and + or - moves in or out
+ * by this share of the distance. A key held down goes on in smaller steps.
+ */
+const KEY_TURN = 15 * DEG;
+const KEY_TILT = 10 * DEG;
+const KEY_ZOOM = 0.8;
+const KEY_HELD = 0.3;
 
 /** The two ends of the push-in: the block view and the dollhouse view, each as an orbit about a target. */
 interface PushPlan {
@@ -393,6 +418,8 @@ export class Viewer {
   private raf = 0;
   private last = 0;
   private disposed = false;
+  /** The WebGL context is lost and not yet back: nothing can be drawn, so nothing is settled until it returns. */
+  private lost = false;
 
   private sun: Sun = { azimuth: 0, altitude: 1 };
   /** The sky's and the fill's light on the model as a model on a table, before insideLight turns them to a room's. */
@@ -413,12 +440,16 @@ export class Viewer {
     route: null as null | { pts: P2[]; cum: number[]; len: number; s: number; dur: number; t: number }
   };
   private ptr: { id: number; x: number; y: number; lx: number; ly: number; t: number; moved: boolean } | null = null;
+  /** Where a turn or a zoom by keys is going while it eases there, so the next press goes on from it (orbitKey). */
+  private keyGoal: THREE.Spherical | null = null;
   private ring: THREE.Mesh;
   private highlight: { group: THREE.Group; wall: number; h: number } | null = null;
   /** Walls taken down to try the flat without them (removeWall), by id, in the order they went. */
   private gone: string[] = [];
   /** Their outlines on the floor, made for the flat on show when first needed. */
   private marks: WallMarks | null = null;
+  /** Walls went down or came back: the floor's contact shading and the light field are to be made again once still (rebake). */
+  private bakeDue = false;
   private ro: ResizeObserver;
 
   // ── Block stage state ──
@@ -1620,8 +1651,10 @@ export class Viewer {
     else u.uRim.value.set(r * 0.32, r * 0.92);
     const b = this.built.box;
     if (on) {
-      u.uHideMin.value.set(b.min.x - HIDE_MARGIN, -0.3, b.min.z - HIDE_MARGIN);
-      u.uHideMax.value.set(b.max.x + HIDE_MARGIN, this.built.height + 0.45, b.max.z + HIDE_MARGIN);
+      const s = windowSides(this.built.plan);
+      const out = (side: boolean) => HIDE_MARGIN + (side ? HIDE_FRONT : 0);
+      u.uHideMin.value.set(b.min.x - out(s.minX), -0.3, b.min.z - out(s.minZ));
+      u.uHideMax.value.set(b.max.x + out(s.maxX), this.built.height + 0.45, b.max.z + out(s.maxZ));
     } else {
       u.uHideMin.value.set(1, 1, 1);
       u.uHideMax.value.set(-1, -1, -1);
@@ -1642,6 +1675,9 @@ export class Viewer {
     ground.transparent = !on;
     ground.depthWrite = on;
     ground.needsUpdate = true;
+    // On the stage the table goes down first, under everything; from inside it is opaque like the rest, and drawn
+    // after the flat, whose floor then hides it before its map is shaded where a GPU tests depth first.
+    site.ground.renderOrder = site.far.renderOrder = on ? 0 : -1;
   }
 
   /**
@@ -1654,11 +1690,13 @@ export class Viewer {
   private warmWalk(): void {
     this.walkWarm = true;
     const r = this.renderer;
-    // The mirror is drawn with the fast picture, never with the settled one's dome.
-    this.settle.compileAs(false, () => this.mirror.compile(r, [this.built.root, this.outdoors.sky], this.camera, this.scene));
     const site = this.site;
+    if (site) this.insideStates(site, true);
+    // The mirror is drawn with the fast picture, never with the settled one's dome: the flat, the sky, the blocks.
+    const mirrored: THREE.Object3D[] = [this.built.root, this.outdoors.sky];
+    if (site) mirrored.push(site.solid);
+    this.settle.compileAs(false, () => this.mirror.compile(r, mirrored, this.camera, this.scene));
     if (!site) return;
-    this.insideStates(site, true);
     for (const dome of [false, true]) this.settle.compileAs(dome, () => r.compile(site.root, this.camera, this.scene));
     this.insideStates(site, false);
   }
@@ -2235,11 +2273,13 @@ export class Viewer {
    * has been shown. Only the part of the screen the model is framed in, inside
    * the insets, is kept, at the canvas's own pixel density. Where nothing is
    * drawn it stays transparent, as on screen, where the page's sky shows
-   * through. Null once disposed, or if the canvas cannot be read.
+   * through. Null once disposed, while the WebGL context is lost, or if the
+   * canvas cannot be read.
    */
   async snapshot(opts: { wait?: number } = {}): Promise<HTMLCanvasElement | null> {
     await Promise.race([this.settled(), new Promise((done) => setTimeout(done, opts.wait ?? 15000))]);
-    if (this.disposed) return null;
+    // Disposed, or the context still lost: there is no picture to give, only an empty canvas.
+    if (this.disposed || this.lost) return null;
     // The settled picture (or the blend on its way there), else the single pass, back on the canvas for the copy.
     if (this.settle.busy || this.settle.done) this.settle.show();
     else this.drawFast();
@@ -2283,6 +2323,8 @@ export class Viewer {
     this.built = buildFlat(plan, this.u, this.renderer.capabilities.getMaxAnisotropy(), this.mirror.uniforms);
     this.anchors = this.built.anchors;
     this.nav = new Nav(this.built.plan, this.built.toWorld);
+    // Built with every wall standing; any it carries down (carryGone) asks for its own bake.
+    this.bakeDue = false;
     this.carryGone(old.plan);
     this.scene.add(this.built.root);
     this.adoptFlat();
@@ -2556,7 +2598,8 @@ export class Viewer {
    * neighbours hide least of the block, and of the `focus` points (site frame)
    * most of all; nearer an ideal wins a tie. With `number`, it also wants a
    * painted block number in view, unhidden and no more than about 40° off
-   * square, so the block can be read by its number on arrival.
+   * square, so the block can be read by its number on arrival, and the block
+   * itself broadside rather than end on.
    */
   private clearView(ideal: number[], phi: number, spread: number, focus: THREE.Vector3[], number = false): number {
     const site = this.site!;
@@ -2578,6 +2621,21 @@ export class Viewer {
     // The azimuth from which the camera looks due north.
     const north = this.sitePoint(0, 1, 0).sub(this.sitePoint(0, 0, 0));
     const upright = Math.atan2(-north.x, -north.z);
+    // How wide the block's own footprint stands across each view, metres (site frame: x east, z south).
+    const ring = number ? (this.siteSpec?.block.footprint.parts ?? []).flatMap((p) => p.outer) : [];
+    const across = Array.from({ length: 36 }, (_, i) => {
+      const theta = (i / 36) * Math.PI * 2;
+      const right = new THREE.Vector3(Math.cos(theta), 0, -Math.sin(theta)).transformDirection(toSite);
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (const [x, y] of ring) {
+        const s = x * right.x - y * right.z;
+        lo = Math.min(lo, s);
+        hi = Math.max(hi, s);
+      }
+      return ring.length ? hi - lo : 0;
+    });
+    const widest = Math.max(...across);
     let best = { theta: ideal[0], score: Infinity };
     for (let i = 0; i < 36; i++) {
       const theta = (i / 36) * Math.PI * 2;
@@ -2596,6 +2654,7 @@ export class Viewer {
         score += NUMBER_SEEN * (1 - seen) ** 2;
       }
       if (number) score += MAP_UPRIGHT * Math.max(0, -Math.cos(theta - upright)) ** 2;
+      if (widest > 0) score += WIDTH_SEEN * (1 - across[i] / widest) ** 2;
       if (score < best.score) best = { theta, score };
     }
     return best.theta;
@@ -2935,7 +2994,10 @@ export class Viewer {
   }
 
   private onKey = (e: KeyboardEvent): void => {
-    if (this.mode !== 'walk') return;
+    if (this.mode !== 'walk') {
+      this.orbitKey(e);
+      return;
+    }
     const k = e.key.toLowerCase();
     if (k === 'escape') void this.exitWalk();
     if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
@@ -2948,6 +3010,58 @@ export class Viewer {
   private onKeyUp = (e: KeyboardEvent): void => {
     this.walk.keys.delete(e.key.toLowerCase());
   };
+
+  /**
+   * The dollhouse and the block turned and zoomed by keys while the model
+   * has the focus: the left and right arrows turn it as a drag across the
+   * screen does, the up and down arrows tilt it as a drag up or down does,
+   * toward the horizon or toward the plan, and + and - move in and out. Each
+   * press eases there, at once with reduced motion asked for, within the
+   * orbit's own limits; and, as a drag does, it takes the view from the Sun
+   * lens's steering.
+   */
+  private orbitKey(e: KeyboardEvent): void {
+    if (document.activeElement !== this.canvas || e.altKey || e.ctrlKey || e.metaKey) return;
+    if ((this.mode !== 'doll' && this.mode !== 'block') || this.flying || this.introRunning || this.pushing) return;
+    const c = this.controls;
+    if (!this.orbitLive || !c.enabled || this.grab) return;
+    let turn = 0;
+    let tilt = 0;
+    let zoom = 0;
+    if (e.key === 'ArrowLeft') turn = 1;
+    else if (e.key === 'ArrowRight') turn = -1;
+    else if (e.key === 'ArrowUp') tilt = 1;
+    else if (e.key === 'ArrowDown') tilt = -1;
+    else if (e.key === '+' || e.key === '=') zoom = 1;
+    else if (e.key === '-' || e.key === '_') zoom = -1;
+    else return;
+    e.preventDefault();
+    const step = e.repeat ? KEY_HELD : 1;
+    const now = new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(c.target));
+    const from = this.keyGoal && this.tweens.has('orbit') ? this.keyGoal : now;
+    const goal = new THREE.Spherical(
+      clamp(from.radius * KEY_ZOOM ** (zoom * step), c.minDistance, c.maxDistance),
+      clamp(from.phi + tilt * KEY_TILT * step, Math.max(c.minPolarAngle, 0.0006), c.maxPolarAngle),
+      from.theta + turn * KEY_TURN * step
+    );
+    this.keyGoal = goal;
+    this.sunSteer = false;
+    this.sunChase = false;
+    const turnBy = Math.atan2(Math.sin(goal.theta - now.theta), Math.cos(goal.theta - now.theta));
+    const at = new THREE.Spherical();
+    const put = (k: number) => {
+      at.set(Math.exp(lerp(Math.log(now.radius), Math.log(goal.radius), k)), lerp(now.phi, goal.phi, k), now.theta + turnBy * k);
+      this.camera.position.setFromSpherical(at).add(c.target);
+      this.camera.lookAt(c.target);
+      this.dirty = true;
+    };
+    if (reducedMotion()) {
+      this.tweens.kill('orbit');
+      put(1);
+      return;
+    }
+    void this.tweens.run('orbit', 0.32, put, { ease: ease.out });
+  }
 
   private aim(clientX: number, clientY: number): void {
     const r = this.canvas.getBoundingClientRect();
@@ -3111,12 +3225,32 @@ export class Viewer {
     void this.tweens.run(`gone${i}`, to ? GONE_TIME : BACK_TIME, (k) => set(lerp(from, to, k)), { ease: to ? ease.inOut : ease.out });
   }
 
-  /** The way round the flat, and the interface, once walls have gone or come back. */
+  /** The way round the flat, and the interface, once walls have gone or come back; its light, once they are still. */
   private goneChanged(): void {
+    this.nav = new Nav(this.standing(), this.built.toWorld);
+    this.bakeDue = true;
+    this.hooks.removed?.([...this.gone]);
+  }
+
+  /** The plan as built, less the walls taken down. */
+  private standing(): Plan {
     const out = new Set(this.gone);
     const plan = this.built.plan;
-    this.nav = new Nav(out.size ? { ...plan, walls: plan.walls.filter((w) => !out.has(w.id)) } : plan, this.built.toWorld);
-    this.hooks.removed?.([...this.gone]);
+    return out.size ? { ...plan, walls: plan.walls.filter((w) => !out.has(w.id)) } : plan;
+  }
+
+  /**
+   * The floor's contact shading and the light field, made again for the walls
+   * that stand: no shade left along a wall that went, lamplight and daylight
+   * through the gap. A tenth to a fifth of a second of work on a desktop, so
+   * it waits until the walls and the view are still (refine).
+   */
+  private rebake(): void {
+    this.bakeDue = false;
+    this.built.rebake(this.standing());
+    // The new field's bounce is spread for the sun afresh, as for a new flat.
+    this.bounceDir.set(0, -1, 0);
+    this.applyLight();
   }
 
   /**
@@ -3316,6 +3450,8 @@ export class Viewer {
       this.refine(now);
       return;
     }
+    // With the context gone nothing can be drawn: the change waits, still to be drawn, for it to come back.
+    if (this.lost) return;
     this.unsettle();
     // A walk flight needs a near plane small enough for the room once it gets there.
     if (this.mode !== 'walk' || this.flying) this.fitDepth(this.flying ? 0.06 : 0.5);
@@ -3341,8 +3477,11 @@ export class Viewer {
 
   /**
    * The floor's reflection, under the ceiling only: it comes in as a walk
-   * lands and goes as the walk leaves. The site outside is left out of it, as
-   * is everything on or under the floor; the sky through the windows is in it.
+   * lands and goes as the walk leaves. Everything on or under the floor is
+   * left out of it. The sky and the blocks through the windows are in it, as
+   * they clear; the site's ground, lines and lettering are not, since a window
+   * mirrored in the floor is seen from below, looking up, and they would cost
+   * the pass for nothing (with the blocks it costs about a tenth more).
    */
   private drawMirror(): void {
     const on = this.u.uInside.value;
@@ -3351,7 +3490,7 @@ export class Viewer {
     this.mirror.drawn.calls = this.mirror.drawn.triangles = 0;
     if (on < 0.02) return;
     const hide: THREE.Object3D[] = [...this.built.under, this.compass, this.ring];
-    if (this.site) hide.push(this.site.root);
+    if (this.site) for (const o of this.site.root.children) if (o !== this.site.solid) hide.push(o);
     if (this.highlight) hide.push(this.highlight.group);
     if (this.marks) hide.push(this.marks.group);
     if (this.mirror.render(this.renderer, this.scene, this.camera, hide)) u.uBlkMirrorOn.value = on;
@@ -3369,6 +3508,7 @@ export class Viewer {
    * per frame until there are enough. Then nothing is drawn at all.
    */
   private refine(now: number): void {
+    if (this.lost) return;
     if (this.isSettled) {
       // Asked for while a change was waiting to be drawn, and none came of it.
       if (this.waiters.length) this.flushWaiters();
@@ -3377,6 +3517,11 @@ export class Viewer {
       return;
     }
     if (document.hidden) return;
+    // Walls went down or came back and all is still: their light is made again first, and drawn, then the picture settles.
+    if (this.bakeDue && now - this.movedAt >= SETTLE_DELAY) {
+      this.rebake();
+      return;
+    }
     if (this.picture === 'fast') {
       this.markSettled();
       return;
@@ -3474,12 +3619,14 @@ export class Viewer {
   }
 
   private onContextLost = (): void => {
+    this.lost = true;
     this.settle.reset();
     this.isSettled = false;
   };
 
   /** Every buffer comes back empty: the shadow maps and the picture are all drawn again. */
   private onContextRestored = (): void => {
+    this.lost = false;
     this.settle.restored();
     this.mirror.restored();
     this.walkWarm = false;
@@ -3507,16 +3654,26 @@ export class Viewer {
     document.removeEventListener('visibilitychange', this.onVisibility);
     this.dprQuery?.removeEventListener('change', this.onDpr);
     this.controls.dispose();
-    for (const f of this.retired.splice(0)) f();
     this.dropSite();
     this.setUnit(null);
+    this.dropHighlight();
+    // Whatever was waiting for a frame to hand its programs over, the unit's outline just now among it.
+    for (const f of this.retired.splice(0)) f();
     this.built.dispose();
+    // The compass and the ring belong to the viewer, not to the flat.
+    disposeTree(this.compass);
+    disposeTree(this.ring);
     this.shutGeo.dispose();
     this.shutMat.dispose();
     this.outdoors.dispose();
     this.settle.dispose();
     this.mirror.dispose();
+    // The sun's shadow map, colour and depth, is the light's own.
+    this.sunLight.dispose();
     this.renderer.dispose();
+    // Otherwise the context, its drawing buffer with it, lives on until the collector finds it, and a few
+    // visits back to the search later the browser drops the oldest live one: the page's own.
+    this.renderer.forceContextLoss();
     // Nothing more will be drawn; whoever waits for the picture to settle is let go.
     this.flushWaiters();
   }

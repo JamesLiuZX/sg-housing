@@ -1,5 +1,5 @@
 import type { Wall } from '../plan/types';
-import { CAVEAT, verdictFor, wallPlace } from '../sg/rules';
+import { CAVEAT, flatAge, OLDER_NOTE, verdictFor, wallPlace } from '../sg/rules';
 import { clock } from '../sg/solar';
 import { MONTHS_LONG, clockRange, joinList } from '../ui/format';
 import { roadName, typeWords } from '../ui/place';
@@ -69,7 +69,8 @@ function capital(s: string): string {
 
 /** A room as a sentence names it: "the living room", "the master bedroom", "bedroom 2". */
 function roomWords(name: string): string {
-  const n = name.toLowerCase();
+  // WC stays an abbreviation in a sentence: "the WC", "the bath/WC 2".
+  const n = name.toLowerCase().replace(/\bwc\b/g, 'WC');
   if (n === 'living' || n === 'living room') return 'the living room';
   if (/^bedroom \d+$/.test(n)) return n;
   return `the ${n}`;
@@ -147,12 +148,16 @@ export function wallWhere(session: Session, wall: Wall): string {
   return `${m[1].toLowerCase()} ${joinList(m[2].split(/, | and /).map(roomWords))}`;
 }
 
-/** "Partition wall between the master bedroom and bedroom 2: can come down, with an HDB permit." Null for a wall with no verdict. */
+/**
+ * "Partition wall between the master bedroom and bedroom 2: can come down, with an HDB permit." The verdict the
+ * Rules panel gives this wall in this flat: with the plan, so a wall between a kitchen and a bedroom keeps the gas
+ * condition, and with the flat's age, so an older flat's verdict says it is less certain. Null for a wall with no verdict.
+ */
 export function wallWords(session: Session, wall: Wall): string | null {
-  const verdict = verdictFor(wall);
+  const verdict = verdictFor(wall, session.plan, flatAge(session.facts?.yearCompleted, session.template.lease));
   if (!verdict) return null;
   const place = wallWhere(session, wall);
-  return `${verdict.title}${place ? ` ${place}` : ''}: ${lower(verdict.chip)}.`;
+  return `${verdict.title}${place ? ` ${place}` : ''}: ${lower(verdict.chip)}.${verdict.certain ? '' : ` ${OLDER_NOTE}`}`;
 }
 
 // ── The layout ──────────────────────────────────────────────────────────────

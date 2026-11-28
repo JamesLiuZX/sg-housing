@@ -3,8 +3,8 @@ import { viewQuestion } from '../sg/outlook';
 import { verdictFor } from '../sg/rules';
 import { clock } from '../sg/solar';
 import { MONTHS_LONG } from '../ui/format';
-import { monthYear, money, storeyRange, storeyTag, typeWords } from '../ui/place';
-import { leaseEndWords, leaseOf, thisMonth, typeSales, yearsMonths } from '../ui/sales';
+import { monthYear, money, sqmText, storeyRange, threeOf, typeWords } from '../ui/place';
+import { leaseEndWords, leaseOf, onStorey, thisMonth, typeSales, yearsMonths } from '../ui/sales';
 import type { Session } from '../ui/session.svelte';
 import { duration } from '../ui/sunText';
 import { compassWords, placeName, wallWhere } from './words';
@@ -67,9 +67,10 @@ export function questionsFor(session: Session, now: Date = new Date()): Asked[] 
   // ── Which way it faces ──
   const f = session.facing;
   const room = f.room === 'Living room' ? 'the living room' : roomWords(f.room);
+  // The side is the one the person tapped on the block's real outline: the block's records do not say where a flat is.
   out.push({
     id: 'facing',
-    text: placed ? `Which way does ${room} face? By the block's plan it looks ${compassWords(f.point)}.` : `Which way does ${room} face?`
+    text: placed ? `Which way does ${room} face? On the side of the block I picked, it looks ${compassWords(f.point)}.` : `Which way does ${room} face?`
   });
 
   // ── What it looks at (sg/outlook.ts) ──
@@ -123,25 +124,28 @@ export function questionsFor(session: Session, now: Date = new Date()): Asked[] 
   });
 
   // ── The last sales of its type on its storeys, against the asking price ──
+  // From every sale on record since January 2017 (ui/sales.ts typeSales), as the block stage and the Sales sheet read them.
   const resales = session.resales;
   const type = session.option?.flatType ?? null;
   const asking = session.asking;
   if (placed && resales && type) {
     const fetched = session.place?.resales.status === 'ok' ? session.place.resales.fetchedAt : null;
     const source = { by: 'HDB', via: 'data.gov.sg', href: resales.source.url, asOf: fetched ? asOf(fetched) : undefined, note: 'resale prices' };
-    const same = session.sales.filter((s) => s.flatType === type);
+    const same = typeSales(resales, type).filter((s) => onStorey(s, session.storey));
+    // "None" is said only when Blk holds the whole record: one search returns up to 500 sales (data/datagov.ts).
+    const whole = resales.total <= typeSales(resales, null).length;
     const ask = asking ? `How does the asking price of ${money(asking)} compare?` : 'What is the asking price, and how was it set?';
+    const set = asking ? `How was the asking price of ${money(asking)} set?` : 'What is the asking price based on?';
     if (same.length) {
-      const sold = same.slice(0, 2).map((s) => `${money(s.price)} (${monthYear(s.month)})`);
+      const sold = same.slice(0, 2).map((s) => `${money(s.price)} (${s.floorArea > 0 ? `${sqmText(s.floorArea)}, ` : ''}${monthYear(s.month)})`);
       const verb = same.length > 1 ? `The last ${typeWords(type)} flats sold in this block on ${rangeWords(same[0].storeyRange)} went for` : `The last ${typeWords(type)} flat sold in this block on ${rangeWords(same[0].storeyRange)} went for`;
       out.push({ id: 'sales', text: `${verb} ${sold.join(' and ')}. ${ask}`, source });
+    } else if (whole) {
+      // Since 2017 HDB publishes storeys in ranges of three: 1 to 3, 4 to 6, and so on.
+      const [lo, hi] = threeOf(session.storey);
+      out.push({ id: 'sales', text: `HDB's records show no ${typeWords(type)} flat sold in this block on storeys ${lo} to ${hi} since January 2017. ${set}`, source });
     } else {
-      const g = storeyTag(session.storey);
-      out.push({
-        id: 'sales',
-        text: `HDB's records show no ${typeWords(type)} flat sold in this block around ${g} since 2017. ${asking ? `How was the asking price of ${money(asking)} set?` : 'What is the asking price based on?'}`,
-        source
-      });
+      out.push({ id: 'sales', text: set });
     }
   } else if (asking) {
     out.push({ id: 'sales', text: `How was the asking price of ${money(asking)} set?` });

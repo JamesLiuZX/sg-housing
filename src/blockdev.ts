@@ -18,7 +18,7 @@
  *   ?walk=living      once in the flat, stands in a room looking at its window (?walk=1 at the front door), with no flight in
  *   ?ground=aerial    what the site stands on: map (OneMap's drawn map, the default), aerial (its photograph, for evaluation
  *                     only: the app does not offer it, see MAX_ZOOM in src/lib/data/tiles.ts) or paper
- *   ?heights=1        first asks OneMap and data.gov.sg for the neighbours' heights and kinds, as the app does once a block
+ *   ?heights=1        first finds the neighbours' streets in the bundled address list and asks data.gov.sg for their heights and kinds, as the app does once a block
  *                     is shown (for up to 20 s); without it the block is built with what this device knows, as the app first is
  *   ?samples=16       settles the still picture with exactly this many samples (headless software rendering
  *                     is slow; the device's own count is 48 on a desktop pointer, 32 on a

@@ -66,13 +66,13 @@
   <p class="what">
     {#if hit && option}
       <span class="title"
-        ><span class="num">{storeyTag(session.storey)}</span> · {typeWords(option.flatType)}{#if area}{' · '}<span class="num">{area} m²</span>{/if}</span
+        ><span class="num">{storeyTag(session.storey)}</span> · {typeWords(option.flatType)}{#if area}{' · '}<span class="num">{area}</span>&nbsp;m²{/if}</span
       >
-      <span class="sub" title="Typical layout for this flat type, not this block's own floor plan."
-        >{fit}{#if differs}&nbsp;of <span class="num">{plan.areaSqm} m²</span>{/if}{#if road}{' · '}{road}{/if}</span
+      <span class="sub" title="Typical layout for this flat type, not this flat's own floor plan."
+        >{fit}{#if differs}&nbsp;of <span class="num">{plan.areaSqm}</span>&nbsp;m²{/if}{#if road}{' · '}{road}{/if}</span
       >
     {:else}
-      <span class="title">{plan.title} · <span class="num">{plan.areaSqm} m²</span></span>
+      <span class="title">{plan.title} · <span class="num">{plan.areaSqm}</span>&nbsp;m²</span>
       <span class="sub">{plan.subtitle}</span>
     {/if}
   </p>

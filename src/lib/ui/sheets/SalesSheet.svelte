@@ -87,7 +87,8 @@
   // ── The drawing ──
   let width = $state(0);
   const H = 156;
-  const LEFT = 46;
+  /** Room for the price axis's words, "S$1.25M" at its longest. */
+  const LEFT = 54;
   const RIGHT = 10;
   const TOP = 20;
   const BOTTOM = 22;
@@ -206,7 +207,7 @@
             {#if recent.low === recent.high}{dollars(recent.low)}{:else}{dollars(recent.low)}<span class="to" aria-label="to"> – </span>{dollars(recent.high)}{/if}
           </p>
           <p class="sub">
-            {#if recent.count > 1}Median <span class="num">{dollars(recent.median)}</span>{' · '}{/if}{`${recent.count} ${kind} ${recent.count === 1 ? 'resale' : 'resales'}`}
+            {#if recent.count > 1}Median <span class="num">{dollars(recent.median)}</span>{' · '}<span class="num">{recent.count}</span> resales of {kind} flats{:else}One resale of a {kind} flat{/if}
           </p>
         {:else}
           <p class="sub">No {kind} resale in the last 24 months. The latest was in {monthLong(sales[0].month)}, at <span class="num">{dollars(sales[0].price)}</span>.</p>
@@ -301,7 +302,7 @@
             {showAll ? `The latest ${SHOWN}` : `All ${sales.length} resales`}
           </button>
         {/if}
-        <Source by="HDB" via="data.gov.sg" href={RESALE_SOURCE.url} asOf="read {read}" note="storeys are published in ranges, not the floor" />
+        <Source by="HDB" via="data.gov.sg" href={RESALE_SOURCE.url} asOf="read {read}" note="storeys are published in ranges of three, not the storey itself" />
       </section>
     {/if}
 
@@ -327,7 +328,7 @@
   }
   h3 {
     margin: 0 0 6px;
-    font: 600 17px/1.1 var(--font-mark);
+    font: var(--sheet-head);
     letter-spacing: 0.02em;
     text-transform: uppercase;
   }

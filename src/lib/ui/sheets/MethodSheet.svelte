@@ -1,5 +1,18 @@
 <script lang="ts">
-  import { CEA_SOURCE, DEMO_TAKEN, isDemoHit, loadAround, loadBlockIndexInfo, PROPERTY_SOURCE, RESALE_SOURCE, type Manifest } from '../../data';
+  import {
+    CEA_SOURCE,
+    DEMO_TAKEN,
+    demoAround,
+    isDemoHit,
+    LIVE_SOURCES,
+    loadAround,
+    loadBlockIndexInfo,
+    PROPERTY_SOURCE,
+    RENT_SOURCE,
+    RESALE_SOURCE,
+    type AroundFile,
+    type Manifest
+  } from '../../data';
   import type { Viewer } from '../../engine/Viewer';
   import { templates } from '../../plan/templates';
   import MapCredit from '../MapCredit.svelte';
@@ -25,18 +38,29 @@
   let { session }: { session: Session; viewer: Viewer | null } = $props();
 
   let manifest = $state.raw<Manifest | null>(null);
-  /** When Blk's copy of the places round a block was made, for the Open Data Licence notice. */
-  let aroundBuilt = $state<string | null>(null);
+  /** Blk's copy of the places round every block, for what it holds and its Open Data Licence notice. */
+  let aroundFile = $state.raw<AroundFile | null>(null);
   $effect(() => {
     const ctl = new AbortController();
     void loadBlockIndexInfo(ctl.signal).then((r) => {
       if (r.status === 'ok') manifest = r.data;
     });
     void loadAround().then((r) => {
-      if (r.status === 'ok' && !ctl.signal.aborted) aroundBuilt = r.data.built;
+      if (r.status === 'ok' && !ctl.signal.aborted) aroundFile = r.data;
     });
     return () => ctl.abort();
   });
+  /** Offline, the demo block's copy names the same datasets, from the same build. */
+  const around = $derived(aroundFile ?? demoAround());
+  /** Every dataset the places round a block come from, in the order Nearby shows them, as data.gov.sg titles each. */
+  const aroundNames = $derived.by(() => {
+    const s = around.sources;
+    return [s.mrt, s.rail, s.carpark, ...s.school, ...s.centre, s.food, s.park].map((x) => x.name);
+  });
+  /** What is read live, as it stands: free car park lots and dengue clusters while Nearby is open, the forecast with Now. */
+  const liveNames = [LIVE_SOURCES.carpark.name, LIVE_SOURCES.dengue.name, LIVE_SOURCES.forecast.name];
+  /** "a, b and c". */
+  const list = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 
   const day = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString('en-SG', { day: 'numeric', month: 'short', year: 'numeric' }) : null);
   const updated = (id: string) => day(manifest?.sources.find((s) => s.id === id)?.lastUpdatedAt);
@@ -69,7 +93,7 @@
     <h3>What is a record</h3>
     <p>
       <strong>The block.</strong> Where it stands and its shape, from HDB’s outline of every one of its
-      <span class="num">{(manifest?.blocks ?? 13509).toLocaleString('en-SG')}</span> buildings, simplified to within <span class="num">0.3 m</span>. Its street, from HDB’s own
+      <span class="num">{(manifest?.blocks ?? 13509).toLocaleString('en-SG')}</span> buildings, simplified to within <span class="num">0.3</span>&nbsp;m. Its street, from HDB’s own
       list of blocks. Both come with Blk.
     </p>
     <Source by="HDB" via="data.gov.sg" href={footprints?.url} asOf={built ? `Blk’s copy ${built}` : undefined} note={updated(footprints?.id ?? '') ? `dataset updated ${updated(footprints?.id ?? '')}` : undefined} />
@@ -83,13 +107,20 @@
     </p>
     <Source by="HDB" via="data.gov.sg" href={RESALE_SOURCE.url} asOf={read ? `read ${read}` : undefined} note="Resale flat prices" />
     <p>
-      <strong>The blocks round it.</strong> HDB’s buildings within <span class="num">150 m</span>, in the same postal sector, at the storeys HDB records. One
+      <strong>The blocks round it.</strong> HDB’s buildings within <span class="num">150</span>&nbsp;m, in the same postal sector, at the storeys HDB records. One
       with no record yet is drawn <span class="num">12</span> storeys high, or as tall as this block when it was built with it (440B beside 440A), and anything
       that rests on it says the height is estimated.
     </p>
+    <!-- data/around.ts and scripts/build-around.mjs (the copy), data/live.ts (read as it stands), ui/sheets/NearbySheet.svelte, ui/SunPill.svelte -->
     <p>
-      <strong>What is near.</strong> MRT station exits (LTA), primary schools (MOE, placed by MSF’s student care centres in them), school zones (LTA), hawker
-      centres (NEA) and parks (NParks), from a copy Blk carries of each. Distances are straight lines from the middle of the block.
+      <strong>What is near.</strong> MRT and LRT stations by their exits (LTA), and stations not yet built from URA’s Master Plan, with LTA’s own word on
+      when each line opens; HDB’s car parks; primary schools (MOE, placed by MSF’s student care centres in them, or by LTA’s school zones), child care centres
+      and kindergartens (ECDA); hawker centres and markets (NEA); parks (NParks). These come from a copy Blk carries, made {day(around.built)}. Distances are
+      straight lines from the middle of the block.
+    </p>
+    <p>
+      <strong>What is read as it stands.</strong> While Nearby is open, HDB’s count of free lots in each car park and NEA’s dengue clusters; while Now is
+      on, NEA’s two-hour forecast for the nearest of its areas. Each says when it was read.
     </p>
     <p>
       <strong>An agent.</strong> Checked against CEA’s register of salespersons as data.gov.sg publishes it, when you ask, by the name or registration number
@@ -102,7 +133,7 @@
         Blk {hit.blk} {roadName(hit.road)} comes with Blk as its records stood on {day(DEMO_TAKEN)}, so it opens with no connection.
       </p>
     {:else if hit && read}
-      <p class="here">Blk {hit.blk} {roadName(hit.road)}: its records were read {read}.{#if !storeys} HDB’s record of its storeys was not to be had, so its height is estimated.{/if}</p>
+      <p class="here">Blk {hit.blk} {roadName(hit.road)}: its records were read {read}.{#if !storeys}{' '}HDB’s record of its storeys was not to be had, so its height is estimated.{/if}</p>
     {/if}
   </section>
 
@@ -117,7 +148,7 @@
     <p><strong>Mirroring.</strong> Many flats are the mirror image of the one next door, and records do not say which. The layout can be flipped.</p>
     <p><strong>Furniture.</strong> Blk’s, at true sizes, to show scale. Bare shows only what comes with the flat.</p>
     <p>
-      <strong>Storey heights.</strong> <span class="num">3.6 m</span> for the ground storey and <span class="num">2.8 m</span> for each one above, typical of HDB
+      <strong>Storey heights.</strong> <span class="num">3.6</span>&nbsp;m for the ground storey and <span class="num">2.8</span>&nbsp;m for each one above, typical of HDB
       blocks, not measured on this one.
     </p>
   </section>
@@ -137,7 +168,7 @@
     </p>
     <p>
       <strong>Lease left.</strong> From the lease HDB recorded as left at the block’s latest resale, counted on to today; where no sale gives it, 99 years from the
-      year the lease began; never from the year the block was completed. The rules on buying, from the lease against a buyer’s age to the ethnic quotas, are written
+      year the lease began, as its resales record it; never from the year the block was completed. A block with no resale on record has no lease given. The rules on buying, from the lease against a buyer’s age to the ethnic quotas, are written
       by hand from CPF Board’s and HDB’s pages, and each says the day it was read.
     </p>
   </section>
@@ -179,12 +210,15 @@
 
   <section>
     <h3>Credits</h3>
-    <p class="notice">{manifest?.attribution ?? NOTICE}. Resale prices are from Resale flat prices, data.gov.sg, under the same licence.</p>
+    <!-- The manifest's own notice, which ends with the licence's address: no full stop after it. -->
+    <p class="notice">{manifest?.attribution ?? NOTICE}</p>
+    <!-- Every other dataset Blk reads from data.gov.sg, named from the code that reads it, so this list cannot fall behind it. -->
     <p class="notice">
-      Contains information from LTA MRT Station Exit, General information of schools, Student Care Services, LTA School Zone, Hawker Centres and Parks{#if aroundBuilt}
-        accessed on {day(aroundBuilt)}{/if}, and from CEA Salesperson Information accessed when an agent is checked, from data.gov.sg, which is made available under
-      the terms of the Singapore Open Data Licence version 1.0.
+      Contains information from {list(aroundNames)}, accessed on {day(around.built)}; from {list(liveNames)}, accessed as each is read; from {RESALE_SOURCE.name}
+      and {RENT_SOURCE.name}, accessed when a block’s sales are read; and from {CEA_SOURCE.name}, accessed when an agent is checked: all from data.gov.sg, which
+      is made available under the terms of the Singapore Open Data Licence version 1.0.
     </p>
+    <p class="quiet">The opening dates of lines still to be built are LTA’s, from the page Nearby names for each.</p>
     <p class="quiet"><a href={manifest?.licenceUrl ?? LICENCE} target="_blank" rel="noopener noreferrer">Singapore Open Data Licence</a></p>
     <div class="map"><MapCredit shown={true} /></div>
     <p class="quiet">
@@ -213,7 +247,7 @@
   }
   h3 {
     margin: 0 0 8px;
-    font: 600 19px/1.1 var(--font-mark);
+    font: var(--sheet-part);
     letter-spacing: 0.02em;
     text-transform: uppercase;
   }

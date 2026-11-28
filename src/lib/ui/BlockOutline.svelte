@@ -1,5 +1,4 @@
 <script lang="ts">
-  import type { Facade } from '../data';
   import { flatPoint, groundBox, nearestSide, onFootprint, sameSide, shapePath, sideMarks } from './outline';
   import { facingWords } from './place';
   import type { Session } from './session.svelte';
@@ -21,6 +20,13 @@
 
   const sides = $derived(session.sides.map((f) => ({ f, ...sideMarks(f, box), words: facingWords(f.bearing) })));
   const chosen = $derived(session.facade);
+  /** The sides in the order the compass goes round, for the arrow keys. */
+  const order = $derived(sides.map((_, i) => i).sort((x, y) => sides[x].f.bearing - sides[y].f.bearing));
+  /** The one side a Tab reaches: the chosen side, or the first by bearing; arrows move from it round the compass. */
+  const stop = $derived.by(() => {
+    const at = sides.findIndex((s) => sameSide(chosen, s.f));
+    return at >= 0 ? at : (order[0] ?? 0);
+  });
   const flat = $derived(chosen ? flatPoint(chosen, session.along) : null);
 
   let svg = $state<SVGSVGElement>();
@@ -45,10 +51,23 @@
     hover = e.pointerType === 'mouse' ? (sideAt(e)?.index ?? -1) : -1;
   }
 
-  function key(e: KeyboardEvent, f: Facade): void {
-    if (e.key !== 'Enter' && e.key !== ' ') return;
+  /**
+   * The sides are one group of choices, as radio buttons are: Tab reaches the group once, the arrows go round the
+   * compass to the next side and choose it, Home and End go to the first and last by bearing, and Enter or Space
+   * choose the side that has focus.
+   */
+  function key(e: KeyboardEvent, i: number): void {
+    const at = order.indexOf(i);
+    const step: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+    let to = -1;
+    if (e.key in step) to = order[(at + step[e.key] + order.length) % order.length];
+    else if (e.key === 'Home') to = order[0];
+    else if (e.key === 'End') to = order[order.length - 1];
+    else if (e.key === 'Enter' || e.key === ' ') to = i;
+    else return;
     e.preventDefault();
-    session.chooseSide(f);
+    session.chooseSide(sides[to].f);
+    if (to !== i) svg?.querySelectorAll<SVGGElement>('.side')[to]?.focus();
   }
 </script>
 
@@ -58,8 +77,9 @@
     <svg
       bind:this={svg}
       viewBox="{box.x} {box.y} {box.w} {box.h}"
-      role="group"
-      aria-label="Sides of the block"
+      role="radiogroup"
+      tabindex="-1"
+      aria-label="The side the living room faces"
       onpointerup={pick}
       onpointermove={point}
       onpointerleave={() => (hover = -1)}
@@ -72,12 +92,14 @@
           class="side"
           class:on
           class:hover={hover === i}
-          role="button"
-          tabindex="0"
-          aria-pressed={on}
-          aria-label="Living room faces {s.words.point}, {s.words.deg} degrees"
-          onkeydown={(e) => key(e, s.f)}
+          role="radio"
+          tabindex={i === stop ? 0 : -1}
+          aria-checked={on}
+          aria-label="{s.words.point}, {s.words.deg} degrees, a side {Math.round(s.f.length)} metres long"
+          onkeydown={(e) => key(e, i)}
         >
+          <!-- Focus from the keys: a ring at the side's middle, seen on the chosen side as well. -->
+          <circle class="ring" cx={s.at.x} cy={s.at.y} r={box.w * 0.075} />
           <path class="edge" d={s.line} />
           {#if on}
             <path class="ray" d={s.ray} />
@@ -114,6 +136,7 @@
     overflow: visible;
     cursor: pointer;
     touch-action: manipulation;
+    outline: none;
   }
   .near {
     fill: rgb(var(--ink-rgb) / 0.07);
@@ -148,6 +171,16 @@
     stroke: var(--ink);
     stroke-width: 3px;
     stroke-dasharray: none;
+  }
+  .ring {
+    fill: none;
+    stroke: var(--ink);
+    stroke-width: 2px;
+    vector-effect: non-scaling-stroke;
+    opacity: 0;
+  }
+  .side:focus-visible .ring {
+    opacity: 1;
   }
   .side.on .edge {
     stroke: var(--sun);

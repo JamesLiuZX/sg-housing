@@ -278,7 +278,7 @@
             {#if session.lens === 'sun'}
               {roomSunLabel(session.roomSun.get(a.id))}
             {:else}
-              <span class="num">{sqm(a.areaSqm)} m²</span><span class="ft"> · <span class="num">{sqft(a.areaSqm)} sq ft</span></span>
+              <span class="num">{sqm(a.areaSqm)}</span>&nbsp;m²<span class="ft">{' · '}<span class="num">{sqft(a.areaSqm)}</span>&nbsp;sq&nbsp;ft</span>
             {/if}
           </span>
         {/key}
@@ -443,7 +443,7 @@
     }
     .meta,
     .meta .num {
-      font-size: 10px;
+      font-size: 11px;
     }
     .small .meta,
     .ft {

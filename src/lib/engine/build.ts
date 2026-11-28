@@ -66,6 +66,12 @@ export interface Built {
   entry: THREE.Vector3;
   /** The first wall a ray meets, given how tall each wall stands right now. */
   pick: (ray: THREE.Ray, top: (wall: number) => number) => WallHit | null;
+  /**
+   * The floor's contact shading and the light field made again for the flat
+   * as it now stands: `plan` is the plan as built with the walls taken down
+   * left out. `field` is then a new one, and its bounce wants spreading again.
+   */
+  rebake: (plan: Plan) => void;
   dispose: () => void;
 }
 
@@ -646,7 +652,7 @@ export function buildFlat(plan: Plan, u: Uniforms, maxAniso: number, mirror?: Mi
   const [bx1, bz1] = toWorld(b.maxX, b.maxY);
   const box = new THREE.Box3(new THREE.Vector3(bx0, 0, bz0), new THREE.Vector3(bx1, H, bz1));
 
-  return {
+  const built: Built = {
     root,
     caps,
     shell: [heads, ceiling],
@@ -666,6 +672,16 @@ export function buildFlat(plan: Plan, u: Uniforms, maxAniso: number, mirror?: Mi
     toWorld,
     entry: new THREE.Vector3(ex, 0, ez),
     pick,
+    rebake(p) {
+      bakeFloor(p, bake);
+      aoTex.needsUpdate = true;
+      const next = buildField(p, toWorld);
+      built.field.dispose();
+      built.field = next;
+      u.uField.value = next.texture;
+      u.uFieldDir.value = next.direction;
+      u.uFieldRect.value.copy(next.rect);
+    },
     dispose() {
       root.traverse((o) => {
         const mesh = o as THREE.Mesh;
@@ -678,9 +694,10 @@ export function buildFlat(plan: Plan, u: Uniforms, maxAniso: number, mirror?: Mi
       for (const t of floorTex.values()) t.dispose();
       aoTex.dispose();
       gTex.dispose();
-      field.dispose();
+      built.field.dispose();
     }
   };
+  return built;
 }
 
 /**

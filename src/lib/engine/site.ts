@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { facades } from '../data/facades';
+import { facades, flatsInPlan } from '../data/facades';
 import { knownNeighbourHeights } from '../data/neighbours';
 import type { Block, BuildingKind, Facade, Neighbour, Part, Ring, XY } from '../data/types';
 import type { PathPoint, Sun } from '../sg/solar';
@@ -866,17 +866,6 @@ function knownKinds(block: Block): Record<string, BuildingKind> {
 }
 
 /**
- * A block of flats in plan, for a neighbour HDB's records have not been read
- * for yet: at least this large, m², and nowhere deeper than this from a wall,
- * metres. Four in five HDB buildings hold flats. Of the neighbours of four
- * estates whose records were read (November 2026), all 24 blocks of flats
- * were over 500 m² and at most 10.4 m deep, every car park was 15 m deep or
- * more, and the pavilions were under 250 m².
- */
-const FLATS_AREA = 450;
-const FLATS_DEPTH = 11;
-
-/**
  * How a neighbour is drawn. Where HDB's records say what it is: flats, a car
  * park's open decks, or, for anything else, a plain mass. Where they have not
  * been read, the engine already takes it for a typical block of flats in
@@ -889,7 +878,7 @@ function drawnAs(n: Neighbour, spec: BlockSite, kinds: Record<string, BuildingKi
   if (kind === 'residential') return 'flats';
   if (kind === 'carpark') return 'carpark';
   if (kind !== undefined) return 'plain';
-  return sibling(n, spec) || (n.footprint.area >= FLATS_AREA && depth <= FLATS_DEPTH) ? 'flats' : 'plain';
+  return sibling(n, spec) || flatsInPlan(n.footprint.area, depth) ? 'flats' : 'plain';
 }
 
 /**

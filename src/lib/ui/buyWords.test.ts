@@ -49,7 +49,7 @@ describe('the grant’s 4 km, in words', () => {
     expect(phgWords(5.72, 'Blk 225 Bt Batok Ctrl')).toBe('Blk 225 Bt Batok Ctrl is 5.7 km in a straight line from this block: outside the grant’s 4 km.');
     expect(phgWords(3.9, 'Blk 1 X St')).toBe('Blk 1 X St is 3.9 km in a straight line from this block: too near the 4 km line for Blk’s measure to say which side.');
     expect(phgWords(0.45, 'Blk 17 Ghim Moh Rd')).toBe('Blk 17 Ghim Moh Rd is 450 m in a straight line from this block: inside the grant’s 4 km.');
-    expect(phgWords(0, 'Blk 19 Ghim Moh Rd', true)).toBe('Blk 19 Ghim Moh Rd is this block: within 4 km, as near as can be.');
+    expect(phgWords(0, 'Blk 19 Ghim Moh Rd', true)).toBe('Blk 19 Ghim Moh Rd is this block: within 4 km.');
   });
 });
 

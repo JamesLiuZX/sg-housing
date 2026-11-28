@@ -7,7 +7,7 @@
   import type { Viewer } from '../../engine/Viewer';
   import { savedLease, shortlist, type AfternoonSun, type Saved } from '../../shortlist.svelte';
   import { ms } from '../motion';
-  import { money, monthYear, roadName, storeyRange, storeyTag, typeWords } from '../place';
+  import { dollars, monthYear, roadName, storeyRange, storeyTag, typeWords } from '../place';
   import { leaseEndWords, yearsMonths } from '../sales';
   import { coverOf } from '../../sg/buying';
   import type { Session } from '../session.svelte';
@@ -39,7 +39,11 @@
     { key: 'lease', label: 'Lease', order: 'Most lease left first', low: false },
     { key: 'sun', label: 'Sun', order: 'Least afternoon sun in the living room first', low: true }
   ];
-  let by = $state<By>('asking');
+  /**
+   * The fact the comparison opens on: the first that at least two flats have a figure for, so the first view compares
+   * something. An asking price is known only from a pasted listing or typed here, so it is often missing.
+   */
+  let by = $state<By>(FACTS.find((f) => shortlist.list.filter((s) => valueOf(s, f.key) !== null).length >= 2)?.key ?? 'size');
   const fact = $derived(FACTS.find((f) => f.key === by)!);
 
   /** The figure a fact is compared on; null when the flat has none. */
@@ -64,7 +68,7 @@
     switch (key) {
       case 'asking':
       case 'sale':
-        return money(v);
+        return dollars(v);
       case 'size':
         return `${v} m²`;
       case 'lease':
@@ -217,8 +221,7 @@
           <button class="open" onclick={() => open(s)} aria-label="Open {name(s)}{s.storey ? `, storey ${s.storey}` : ''}">
             <span class="blk">{name(s)}{#if s.storey}<span class="num storey">{storeyTag(s.storey)}</span>{/if}</span>
             <span class="where"
-              >{#if s.place}{roadName(s.place.road)}{' · '}{/if}{typeWords(s.flatType)}{#if s.model}{' '}{s.model}{/if}{' · '}<span class="num">{s.area} m²</span
-              >{#if !s.recorded}{' typical'}{/if}</span
+              >{#if s.place}{roadName(s.place.road)}{' · '}{/if}{typeWords(s.flatType)}{#if s.model}{' '}{s.model}{/if}{' · '}<span class="num">{s.area}</span>&nbsp;m²{#if !s.recorded}{' typical'}{/if}</span
             >
             <svg class="go" width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 9h12M10 4l5 5-5 5" /></svg>
           </button>
@@ -245,8 +248,8 @@
                   placeholder="828,000"
                 />
               {:else}
-                <button class="price" data-price={s.key} onclick={() => price(s)} aria-label="Asking price for {name(s)}: {s.asking ? money(s.asking) : 'not given'}. Change">
-                  {#if s.asking}<span class="num">{money(s.asking)}</span>{:else}<span class="none">Add</span>{/if}
+                <button class="price" data-price={s.key} onclick={() => price(s)} aria-label="Asking price for {name(s)}: {s.asking ? dollars(s.asking) : 'not given'}. Change">
+                  {#if s.asking}<span class="num">{dollars(s.asking)}</span>{:else}<span class="none">Add</span>{/if}
                 </button>
               {/if}
             </dd>
@@ -254,7 +257,7 @@
           <div>
             <dt>Last {typeWords(s.flatType)} sale</dt>
             <dd>
-              {#if s.lastSale}<span class="num">{money(s.lastSale.price)}</span><span class="sub">{saleWords(s)}</span>{:else}<span class="none">{s.place ? 'None since 2017' : 'No block'}</span>{/if}
+              {#if s.lastSale}<span class="num">{dollars(s.lastSale.price)}</span><span class="sub">{saleWords(s)}</span>{:else}<span class="none">{s.place ? 'None since 2017' : 'No block'}</span>{/if}
             </dd>
           </div>
           <div>
@@ -280,7 +283,7 @@
             <dd class:none={!s.sun}>{sunWords(s.sun)}</dd>
           </div>
         </dl>
-        <p class="when">Saved {saved(s.savedAt)}{#if s.place} · records read {readOn(s.seenAt)}{/if}{#if s.mirrored} · mirrored layout{/if}</p>
+        <p class="when">Saved {saved(s.savedAt)}{#if s.place}{' · '}records read {readOn(s.seenAt)}{/if}{#if s.mirrored}{' · '}mirrored layout{/if}</p>
       </li>
     {/each}
   </ul>
@@ -326,33 +329,27 @@
   .by::-webkit-scrollbar {
     display: none;
   }
+  /* The pills every sheet chooses with (Sales' flat types, View's rooms): 44 px, a hairline ring, ink when chosen. */
   .pill {
     flex: none;
-    height: 36px;
-    padding: 0 13px;
+    height: 44px;
+    padding: 0 14px;
     border-radius: 999px;
-    border: 0.5px solid var(--line);
-    font-size: 13.5px;
-    font-weight: 600;
+    font: 600 13px/1 var(--font-ui);
     color: var(--ink-2);
+    box-shadow: inset 0 0 0 1px var(--line);
     transition:
-      background-color 180ms,
-      color 180ms,
-      border-color 180ms;
+      background-color 220ms,
+      color 220ms,
+      transform 200ms var(--ease-out);
   }
-  /* 44 px to the finger over the space round a 36 px pill. */
-  .pill {
-    position: relative;
-  }
-  .pill::before {
-    content: '';
-    position: absolute;
-    inset: -4px -3px;
+  .pill:active {
+    transform: scale(0.96);
   }
   .pill.on {
     background: var(--ink);
-    border-color: var(--ink);
     color: var(--surface);
+    box-shadow: none;
   }
   .order {
     margin-top: 10px;
@@ -528,9 +525,8 @@
     grid-column: 1 / -1;
   }
   dt {
-    font-family: var(--font-mono);
-    font-size: 10.5px;
-    letter-spacing: 0.06em;
+    font: var(--sheet-label);
+    letter-spacing: var(--sheet-label-track);
     text-transform: uppercase;
     color: var(--ink-2);
   }

@@ -154,6 +154,20 @@ describe('the flat stood in its block', () => {
   }
 });
 
+describe('a building whose kind is not on record', () => {
+  it('has a parapet only where the drawing gives it one: a slab of flats, never a car park’s deep plan', () => {
+    // 10 m deep, 2,000 m²: a slab of flats. 40 by 80 m, 20 m deep at its middle: a car park's plan.
+    const slabNb = neighbour('100002', '2', rect(-48, -100, -38, 100), 30);
+    const deck = neighbour('100003', '3', rect(-100, -40, -60, 40), 52);
+    const block = blockOf([{ outer: slab(270), holes: [] }], [slabNb, deck]);
+    const west = facadeFacing(facades(block.footprint), 270)!;
+    const s = scene(block, west, 5, { neighbourStoreys: { '100002': 20, '100003': 20 } });
+    const top = (postal: string) => s.buildings.find((b) => b.postal === postal)!.top;
+    expect(top('100002')).toBeCloseTo(roofHeight(20) + PARAPET, 9);
+    expect(top('100003')).toBeCloseTo(roofHeight(20), 9);
+  });
+});
+
 describe('a wall of known height at a known distance', () => {
   // A west-facing slab, its long side on x = -8; 30 m to the west a 200 m wall of a block, 10 m deep, 20 storeys.
   const wall = neighbour('100002', '2', rect(-48, -100, -38, 100), 30);

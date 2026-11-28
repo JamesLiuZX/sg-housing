@@ -34,12 +34,12 @@ All nine postal codes are in our block index, and HDB's records give the storeys
 
 **What a real flat looks like, that our model did not.** Polished white floor tiles that mirror the windows; white walls with a skirting line; grey-tinted windows with grilles; wall-mounted air-conditioners; ceiling lights; built-in wardrobes; kitchens with dark worktops; rooms photographed level, with upright verticals and bright windows. The model does not need to copy the furniture. It needs these constants.
 
-## What follows
+## What follows, and where it stands on 28 November 2026
 
-1. **Layouts from real flat types.** Draw our own plans for the types these listings stand for (3-room Improved corridor, 4-room New Generation, 5-room Improved, 4-room premium point block, 3-room point block, Type-S) so six of nine become eight of nine. The maisonette needs a second storey in the engine and waits.
-2. **Your own floor plan.** The only way to be exactly right for one flat is that flat's plan. Owners and buyers hold it; the upload-and-trace feature moves up the roadmap.
-3. **The look.** Light that settles into soft shadow, real finishes (reflective tile, timber-look vinyl, skirting, HDB windows), the official map under the block, and blocks drawn as HDB blocks. In progress.
-4. **Say what is known.** Each screen states which parts are from records (the block) and which are typical (the layout).
+1. **Layouts from real flat types: seven of nine.** Blk now carries nine layouts of its own drawing: 3-room, 4-room (with a closed or an open kitchen) and 5-room BTO flats, a 3-room Model A and a 4-room flat of point blocks, a 3-room Improved of a 1970s corridor block, a 4-room New Generation of the 1980s and a 5-room Improved of the late 1990s. Listings 1, 2, 3, 4, 5, 7 and 8 each get a layout drawn for their type, model, size and era. The maisonette (6) and the jumbo flat (9) get none, and Blk says why: a maisonette needs both of its floors drawn, and each jumbo flat joins two flats its own way.
+2. **Your own floor plan.** Not built. It is still the only way to be exactly right for one flat; owners and buyers hold the plan.
+3. **The look: done.** Light that settles into soft shadow, reflective tile and timber-look floors with skirting, HDB windows, wall-mounted air-conditioners, OneMap's street map under the block, and blocks drawn as HDB blocks among their real neighbours.
+4. **Say what is known: done.** Every figure from a record carries its source and the day it was read; a layout says it is typical, not the flat's own plan; every view says it is a computer-generated model, not a photograph.
 
 ## Rules that bind us
 

@@ -104,10 +104,12 @@ export function toFacts(r: Record<string, unknown>): BlockFacts {
     const rental = rentalCol ? int(r[rentalCol]) : 0;
     if (sold || rental) units.push({ type, sold, rental });
   }
+  // A height past any HDB block's is a slip in the record, as for the neighbours (toHeight): unknown, never shown as HDB's fact.
+  const floors = int(r.max_floor_lvl);
   return {
     blk: text(r.blk_no).toUpperCase(),
     street: text(r.street).toUpperCase(),
-    storeys: int(r.max_floor_lvl),
+    storeys: floors >= 1 && floors <= MAX_STOREYS ? floors : 0,
     yearCompleted: int(r.year_completed),
     dwellingUnits: int(r.total_dwelling_units),
     units,
@@ -116,20 +118,52 @@ export function toFacts(r: Record<string, unknown>): BlockFacts {
   };
 }
 
-const inflight = new Map<string, Promise<Result<unknown>>>();
+/** One request under way for a key, and how many callers still wait for it (a caller with no signal never stops). */
+interface Job {
+  answer: Promise<Result<unknown>>;
+  stop: AbortController;
+  waiting: number;
+}
+
+const inflight = new Map<string, Job>();
+
+/** The pace every data.gov.sg datastore search keeps, this module's and the agent check's (cea.ts) alike. */
+export function dataGovLimiter(): Limiter {
+  return limiter;
+}
 
 /**
- * Runs `work` once per key at a time, without any caller's signal, so one
- * caller giving up does not cancel the answer another is waiting for. The
- * answer still lands in the cache.
+ * Runs `work` once per key at a time and shares its answer: one caller giving
+ * up does not cancel the answer another is waiting for, but when every caller
+ * has given up, the work stops too, its place in data.gov.sg's queue and its
+ * request with it, so a block the person has left never delays the one they
+ * now want. A finished answer still lands in the cache.
  */
-function shared<T>(key: string, work: () => Promise<Result<T>>, signal?: AbortSignal): Promise<Result<T>> {
-  let p = inflight.get(key) as Promise<Result<T>> | undefined;
-  if (!p) {
-    p = work().finally(() => inflight.delete(key));
-    inflight.set(key, p);
+function shared<T>(key: string, work: (signal: AbortSignal) => Promise<Result<T>>, signal?: AbortSignal): Promise<Result<T>> {
+  if (signal?.aborted) return Promise.resolve({ status: 'aborted' });
+  let job = inflight.get(key);
+  if (!job) {
+    const stop = new AbortController();
+    const fresh: Job = { stop, waiting: 0, answer: Promise.resolve({ status: 'aborted' }) };
+    fresh.answer = work(stop.signal).finally(() => {
+      if (inflight.get(key) === fresh) inflight.delete(key);
+    });
+    inflight.set(key, fresh);
+    job = fresh;
   }
-  return untilAborted(p, signal).then((r) => r ?? { status: 'aborted' });
+  const mine = job;
+  mine.waiting++;
+  const leave = (): void => {
+    if (--mine.waiting > 0 || inflight.get(key) !== mine) return;
+    // The last caller has gone: a caller who comes later starts afresh.
+    inflight.delete(key);
+    mine.stop.abort();
+  };
+  signal?.addEventListener('abort', leave, { once: true });
+  return untilAborted(mine.answer as Promise<Result<T>>, signal).then((r) => {
+    signal?.removeEventListener('abort', leave);
+    return r ?? { status: 'aborted' };
+  });
 }
 
 function fromCache<T>(key: string): Result<T> | null {
@@ -156,12 +190,12 @@ export function blockFacts(blk: string, street: string, options: { signal?: Abor
 
   return shared<BlockFacts>(
     key,
-    async () => {
-      const exact = await datastore(PROPERTY_RESOURCE, { filters: JSON.stringify({ blk_no: b, street: s }), limit: '5' });
+    async (signal) => {
+      const exact = await datastore(PROPERTY_RESOURCE, { filters: JSON.stringify({ blk_no: b, street: s }), limit: '5' }, signal);
       if (!exact.ok) return exact.result;
       let row: Record<string, unknown> | undefined = exact.records[0];
       if (!row) {
-        const loose = await datastore(PROPERTY_RESOURCE, { filters: JSON.stringify({ blk_no: b }), limit: '100' });
+        const loose = await datastore(PROPERTY_RESOURCE, { filters: JSON.stringify({ blk_no: b }), limit: '100' }, signal);
         if (!loose.ok) return loose.result;
         const want = streetKey(s);
         row = loose.records.find((r) => streetKey(text(r.street)) === want);
@@ -226,13 +260,17 @@ export function summariseResales(blk: string, street: string, records: Record<st
 
 const RESALE_FIELDS = 'month,town,flat_type,block,street_name,storey_range,floor_area_sqm,flat_model,lease_commence_date,remaining_lease,resale_price';
 
-function resaleQuery(b: string, s: string) {
-  return datastore(RESALE_RESOURCE, {
-    filters: JSON.stringify({ block: b, street_name: s }),
-    sort: 'month desc',
-    limit: String(RESALE_LIMIT),
-    fields: RESALE_FIELDS
-  });
+function resaleQuery(b: string, s: string, signal?: AbortSignal) {
+  return datastore(
+    RESALE_RESOURCE,
+    {
+      filters: JSON.stringify({ block: b, street_name: s }),
+      sort: 'month desc',
+      limit: String(RESALE_LIMIT),
+      fields: RESALE_FIELDS
+    },
+    signal
+  );
 }
 
 /**
@@ -253,20 +291,20 @@ export function blockResales(blk: string, street: string, options: { signal?: Ab
 
   return shared<ResaleSummary>(
     key,
-    async () => {
-      const first = await resaleQuery(b, s);
+    async (signal) => {
+      const first = await resaleQuery(b, s, signal);
       if (!first.ok) return first.result;
       let summary: ResaleSummary | null = first.records.length ? summariseResales(b, s, first.records, first.total) : null;
       if (!summary) {
         // No sales under this spelling: either none at all, or HDB spells the street another way.
         // Property Information settles which, and gives HDB's spelling.
-        const facts = await blockFacts(b, s);
+        const facts = await blockFacts(b, s, { signal });
         if (facts.status !== 'ok') {
           if (facts.status === 'not-found') cachePut(key, null, MISS_TTL_MS, false);
           return facts;
         }
         if (facts.data.street !== s) {
-          const again = await resaleQuery(b, facts.data.street);
+          const again = await resaleQuery(b, facts.data.street, signal);
           if (!again.ok) return again.result;
           summary = summariseResales(b, facts.data.street, again.records, again.total);
         } else {
@@ -449,8 +487,8 @@ export function townPrices(town: string, flatType: string, months: readonly stri
   if (hit) return Promise.resolve(hit);
   return shared<TownPrices>(
     key,
-    async () => {
-      const r = await datastore(RESALE_RESOURCE, { filters: JSON.stringify({ town: t, flat_type: type, month: [...months] }), fields: 'resale_price', limit: String(TOWN_LIMIT) }, options.signal);
+    async (signal) => {
+      const r = await datastore(RESALE_RESOURCE, { filters: JSON.stringify({ town: t, flat_type: type, month: [...months] }), fields: 'resale_price', limit: String(TOWN_LIMIT) }, signal);
       if (!r.ok) return r.result;
       // Never a median of part of the sales.
       if (r.total > r.records.length) return unavailableTown('more sales than one search returns');
@@ -540,8 +578,8 @@ export function townRent(town: string, flatType: string, quarters: readonly stri
   if (hit) return Promise.resolve(answer(hit));
   return shared<RentTable>(
     key,
-    async () => {
-      const r = await datastore(RENT_RESOURCE, { filters: JSON.stringify({ flat_type: type, quarter: [...quarters] }), limit: '1000' }, options.signal);
+    async (signal) => {
+      const r = await datastore(RENT_RESOURCE, { filters: JSON.stringify({ flat_type: type, quarter: [...quarters] }), limit: '1000' }, signal);
       if (!r.ok) return r.result;
       const table = rentTable(r.records);
       cachePut(key, table, RENT_TTL_MS, true);

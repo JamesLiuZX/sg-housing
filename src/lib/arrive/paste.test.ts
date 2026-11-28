@@ -325,6 +325,27 @@ describe('the storey', () => {
     }
   );
 
+  it('reads a bare "N to M" only when it is a range HDB publishes', () => {
+    expect(readListing('Blk 225 Serangoon Ave 4. 4-room New Gen. Viewing Sat 2 to 4. Call 9123 4567').storey).toBeNull();
+    expect(readListing('Blk 225 Serangoon Ave 4, 4-room. Near 3 to 4 schools. $599k').storey).toBeNull();
+    expect(readListing('Blk 225 Serangoon Ave 4, 4-room. 16 to 18. $599k').storey).toEqual({ kind: 'range', from: 16, to: 18 });
+    expect(readListing('Blk 225 Serangoon Ave 4, 4-room. 06 to 10. $599k').storey).toEqual({ kind: 'range', from: 6, to: 10 });
+    // Beside a storey word, any range is the storey, a full stop after it included; a decimal is not a storey.
+    expect(readListing('Blk 225 Serangoon Ave 4, 4-room. Floor 2 to 4.').storey).toEqual({ kind: 'range', from: 2, to: 4 });
+    expect(readListing('Blk 225 Serangoon Ave 4. Floor 12.').storey).toEqual({ kind: 'exact', storey: 12 });
+    expect(readListing('Blk 225 Serangoon Ave 4. Storey 12, 4-room').storey).toEqual({ kind: 'exact', storey: 12 });
+    expect(readListing('Floor 4.5 m ceiling').storey).toBeNull();
+  });
+
+  it('reads a long run of white space at once, however it is pasted', () => {
+    const t0 = performance.now();
+    expect(readStorey(`FLOOR${' '.repeat(4000)}X`)).toBeNull();
+    readListing(`Blk 225 Serangoon Ave 4\n4-room New Generation, 94 sqm\nAsking $599,000\nFloor level${'\n'.repeat(4000)}-`);
+    readListing(`Floor ${' \t'.repeat(2000)}: ${' '.repeat(2000)}# 12`);
+    expect(performance.now() - t0).toBeLessThan(50);
+    expect(readStorey(`Floor ${' '.repeat(50)}: ${' '.repeat(50)}# 12`)).toEqual({ kind: 'exact', storey: 12 });
+  });
+
   it('reads a storey typed into the facts', () => {
     expect(readStorey('12')).toEqual({ kind: 'exact', storey: 12 });
     expect(readStorey('11 to 15')).toEqual({ kind: 'range', from: 11, to: 15 });

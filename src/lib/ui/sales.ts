@@ -1,5 +1,5 @@
 import type { BlockFacts, Resale, ResaleSummary } from '../data';
-import { sqmText, storeyRange, storeyTag, typeWords } from './place';
+import { dollars, sqmText, storeyRange, storeyTag, typeWords } from './place';
 
 /**
  * What Blk says about a block's resales: the sales of one flat type, the
@@ -36,10 +36,8 @@ export function monthLong(month: string | YearMonth): string {
   return Number.isFinite(i) ? `${MONTHS_LONG[i % 12]} ${Math.floor(i / 12)}` : String(month);
 }
 
-/** "S$448,000", as prices are written here. */
-export function dollars(n: number): string {
-  return `S$${String(Math.round(Math.abs(n))).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}`;
-}
+/** "S$448,000", as prices are written here: one formatter for every price on screen (place.ts). */
+export { dollars };
 
 /** The sales of one flat type, newest first; every sale when no type is given. Every sale since 2017, where the summary has them. */
 export function typeSales(r: ResaleSummary | null, flatType: string | null | undefined): Resale[] {
@@ -269,10 +267,10 @@ export function niceTicks(low: number, high: number, count = 3): number[] {
   return out;
 }
 
-/** Prices along an axis, one style for the whole axis: "$600K" below a million, "$0.8M" and "$1.2M" on an axis that reaches one. */
+/** Prices along an axis, one style for the whole axis: "S$600k" below a million, "S$0.8M" and "S$1.25M" on an axis that reaches one. */
 export function axisMoney(ticks: readonly number[]): string[] {
   const millions = ticks.some((t) => t >= 1e6);
-  return ticks.map((t) => (millions ? `$${(t / 1e6).toFixed(t % 1e5 === 0 ? 1 : 2)}M` : `$${Math.round(t / 1e3)}K`));
+  return ticks.map((t) => (millions ? `S$${(t / 1e6).toFixed(t % 1e5 === 0 ? 1 : 2)}M` : `S$${Math.round(t / 1e3)}k`));
 }
 
 /** The year a block was completed, for the lease sentence when it is all there is. */

@@ -40,11 +40,14 @@ const KEY = 'blk.telegram';
 /** The Mini App a bot serves, "BotName/app", when the owner has set one up. Empty: no bot yet. */
 export const TELEGRAM_APP: string = (import.meta.env?.VITE_TELEGRAM_APP as string | undefined)?.trim() ?? '';
 
+/** The launch parameters Blk uses: which client, and its version. Never tgWebAppData, which says who the person is. */
+const KEPT = ['tgWebAppVersion', 'tgWebAppPlatform'];
+
 /** Telegram's launch parameters, from the address (the hash, or the query on some clients) or this tab's earlier load. */
 function launch(): URLSearchParams {
   const found = new URLSearchParams();
   for (const part of [location.hash.slice(1), location.search.slice(1)]) {
-    for (const [k, v] of new URLSearchParams(part)) if (k.startsWith('tgWebApp')) found.set(k, v);
+    for (const [k, v] of new URLSearchParams(part)) if (KEPT.includes(k)) found.set(k, v);
   }
   try {
     if (found.has('tgWebAppVersion')) sessionStorage.setItem(KEY, found.toString());
@@ -59,8 +62,12 @@ const w = (typeof window !== 'undefined' ? window : {}) as Window & TelegramWind
 const params = typeof location !== 'undefined' ? launch() : new URLSearchParams();
 const framed = typeof window !== 'undefined' && window.parent !== window;
 
-/** True when Blk was opened as a Telegram Mini App. */
-export const inTelegram: boolean = !!w.TelegramWebviewProxy || params.has('tgWebAppVersion');
+/**
+ * True when Blk was opened as a Telegram Mini App: Telegram's apps inject their proxy, and its web clients frame Blk
+ * (vercel.json lets only web.telegram.org frame it). The address alone never decides: a link that carries Telegram's
+ * parameters, opened in a browser, is a plain page.
+ */
+export const inTelegram: boolean = !!w.TelegramWebviewProxy || (framed && params.has('tgWebAppVersion'));
 
 /** The client's Mini App version, e.g. "8.0"; "6.0" when it does not say. */
 const version = params.get('tgWebAppVersion') ?? '6.0';

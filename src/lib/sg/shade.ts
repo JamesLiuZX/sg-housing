@@ -1,3 +1,4 @@
+import { deepestPoint, flatsInPlan } from '../data/facades';
 import type { Block, BuildingKind, Facade, Part, XY } from '../data/types';
 import { mainFacade } from '../plan/facing';
 import { centroid, frameOf, pointInPoly } from '../plan/geometry';
@@ -58,8 +59,6 @@ export const TYPICAL_STOREYS = 12;
 export const NEAR = 3;
 /** Kinds of building the model draws as a plain mass, with no parapet. */
 const PLAIN: ReadonlySet<BuildingKind> = new Set<BuildingKind>(['market', 'commercial', 'pavilion', 'other']);
-/** A neighbour with no record yet is drawn as a block of flats, parapet and all, at least this large (engine/site.ts). */
-const FLATS_AREA = 450;
 /** Across the glass and up it: the points of a window that are tested, as fractions of its width and of its height. */
 const ACROSS = [0.25, 0.75];
 const UP = [0.3, 0.75];
@@ -174,7 +173,8 @@ function buildingsOf(input: ShadeInput): Obstacle[] {
     const known = !!given && given > 0;
     const storeys = known ? given : sibling(n.blk, block.blk) ? input.storeys : TYPICAL_STOREYS;
     const kind = input.neighbourKinds?.[n.postal] ?? null;
-    const rim = kind ? !PLAIN.has(kind) : sibling(n.blk, block.blk) || n.footprint.area >= FLATS_AREA;
+    // A building whose kind is not on record has a parapet only where the drawing gives it one (data/facades.ts).
+    const rim = kind ? !PLAIN.has(kind) : sibling(n.blk, block.blk) || flatsInPlan(n.footprint.area, deepestPoint(n.footprint.parts).d);
     out.push(
       obstacle(
         { postal: n.postal, blk: n.blk || n.postal, own: false, storeys, known, kind, top: roofHeight(storeys) + (rim ? PARAPET : 0), gap: n.gap },

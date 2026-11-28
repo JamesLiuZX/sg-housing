@@ -90,6 +90,22 @@ describe('rule cards', () => {
   });
 });
 
+describe('rule cards say no more than their pages', () => {
+  it('put HDB’s ban on replacing full-height windows first, then how a barrier is replaced where HDB allows it', () => {
+    const w = ruleById('windows')!.conditions;
+    expect(w[0]).toBe('Full-height, three-quarter and bay windows may not be replaced; HDB may allow it where a damaged frame has to be replaced whole.');
+    expect(w[1]).toMatch(/^Where HDB allows it, the safety barrier/);
+  });
+
+  it('give the shelter, air-con pipe and DIY lines in the pages’ own strength', () => {
+    expect(ruleById('shelter')!.conditions).toContain('HDB has built one into every flat since 1996.');
+    expect(rulesFor(flatAge(1976)).find((r) => r.id === 'shelter')!.conditions[0]).toBe('This block was completed in 1976, before 1996: its flats may have none.');
+    expect(ruleById('aircon')!.conditions.join(' ')).toContain('a tiled precast facade panel takes one 50 by 50 mm opening at most');
+    expect(ruleById('aircon')!.conditions.join(' ')).not.toMatch(/never through concrete/);
+    expect(ruleById('hours')!.conditions).toContain('HDB asks for no DIY drilling or hammering between 10.30pm and 7am.');
+  });
+});
+
 describe('rule cards for a flat of a known age', () => {
   it('need no permit for air-conditioning in a block completed from 1994', () => {
     const aircon = rulesFor(NEW).find((r) => r.id === 'aircon')!;

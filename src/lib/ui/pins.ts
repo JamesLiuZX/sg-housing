@@ -1,7 +1,7 @@
 import { clearAreaSqm, clearPoly, frameOf, pointInPoly, wallOnEdge } from '../plan/geometry';
-import type { Plan, Pt, Room } from '../plan/types';
+import type { Plan, Pt, Room, Wall } from '../plan/types';
 import type { RoomSun } from '../sg/solar';
-import { PIN_PARTITION, joinedNames, type Joined } from '../sg/rules';
+import { PIN_PARTITION, joinedNames, verdictFor, type Joined } from '../sg/rules';
 import { MONTHS, clockRange, sqft } from './format';
 import { labelPoint, mainWindow, openingPoint } from './scene';
 
@@ -93,9 +93,9 @@ function clearSides(plan: Plan, room: Room): string | null {
   return `${(a / 1000).toFixed(1)} × ${(b / 1000).toFixed(1)} m`;
 }
 
-/** The longest plain partition along a room's edge: where it is, and which way the room is. */
-function partition(plan: Plan, room: Room): { mid: Pt; into: Pt; len: number } | null {
-  let best: { mid: Pt; into: Pt; len: number } | null = null;
+/** The longest plain partition along a room's edge: the wall, where it is, and which way the room is. */
+function partition(plan: Plan, room: Room): { wall: Wall; mid: Pt; into: Pt; len: number } | null {
+  let best: { wall: Wall; mid: Pt; into: Pt; len: number } | null = null;
   for (let i = 0; i < room.poly.length; i++) {
     const p = room.poly[i];
     const q = room.poly[(i + 1) % room.poly.length];
@@ -108,7 +108,7 @@ function partition(plan: Plan, room: Room): { mid: Pt; into: Pt; len: number } |
     // The wall's face on this room's side, so the pin sits on the paint and not inside the wall.
     const side = pointInPoly(mid[0] + f.nx * 300, mid[1] + f.ny * 300, room.poly) ? 1 : -1;
     const off = wall.t / 2 + 20;
-    best = { mid: [mid[0] + f.nx * off * side, mid[1] + f.ny * off * side], into: [f.nx * side, f.ny * side], len };
+    best = { wall, mid: [mid[0] + f.nx * off * side, mid[1] + f.ny * off * side], into: [f.nx * side, f.ny * side], len };
   }
   return best;
 }
@@ -159,8 +159,12 @@ export function roomPins(
       : { kind: 'size', x: floor[0], y: floor[1], h: 0.02, text: sides ? `${sides} · ${area.toFixed(1)} m²` : `${area.toFixed(1)} m²`, sub: `${sqft(area)} sq ft, wall to wall` }
   );
 
+  // The pin says no more than the wall's verdict: between a kitchen and a bedroom it comes down only if the gas stays walled off.
   const p = partition(plan, room);
-  if (p) pins.push({ kind: 'wall', x: p.mid[0], y: p.mid[1], h: 1.55, text: PIN_PARTITION.text, sub: PIN_PARTITION.sub });
+  if (p) {
+    const gas = verdictFor(p.wall, plan)?.answer === 'Conditions apply';
+    pins.push({ kind: 'wall', x: p.mid[0], y: p.mid[1], h: 1.55, text: PIN_PARTITION.text, sub: gas ? `${PIN_PARTITION.sub}, if gas stays walled off` : PIN_PARTITION.sub });
+  }
   return pins;
 }
 

@@ -137,6 +137,14 @@
   const POSTER_EXIT = 420;
   /** True while the poster's words leave for a block chosen on it. */
   let departing = $state(false);
+  /**
+   * True for a moment as a block chosen on the poster comes in after the poster's words: the model rises out of the
+   * paper rather than cutting in. (A camera move from the poster's plan view to the block would say more; it is the
+   * engine's to add.)
+   */
+  let arriving = $state(false);
+  /** How long the block takes to rise out of the paper, ms. */
+  const ARRIVE_FADE = 700;
   /** The block being looked up, for the poster to say so, and what went wrong if it did. */
   let finding = $state<string | null>(null);
   let trouble = $state<string | null>(null);
@@ -464,7 +472,9 @@
       departing = true;
       setTimeout(() => {
         departing = false;
+        arriving = true;
         openPlace(found, want);
+        setTimeout(() => (arriving = false), ms(ARRIVE_FADE) + 50);
       }, ms(POSTER_EXIT));
       return;
     }
@@ -561,7 +571,16 @@
 <div class="stage" data-stage={session.stage}>
   <div class="sky" bind:this={sky}></div>
   {#key generation}
-    <canvas bind:this={canvas} aria-label={session.stage === 'block' ? '3D model of the block' : '3D model of the flat'}></canvas>
+    <!-- Focused, the model turns and zooms by keys where it can be turned by hand (Viewer.orbitKey). -->
+    <canvas
+      bind:this={canvas}
+      class:departing
+      class:arriving
+      style:--leave="{ms(POSTER_EXIT)}ms"
+      style:--arrive="{ms(ARRIVE_FADE)}ms"
+      tabindex={session.stage === 'block' || session.stage === 'explore' ? 0 : -1}
+      aria-label={`3D model of the ${session.stage === 'block' ? 'block' : 'flat'}${session.stage === 'block' || session.stage === 'explore' ? '. Arrow keys turn it, plus and minus zoom' : ''}`}
+    ></canvas>
   {/key}
 
   {#key `${generation}:${session.plan.id}`}
@@ -650,6 +669,14 @@
 </div>
 
 <style>
+  /* A block chosen on the poster: the plan drawing goes back into the paper with the poster's words, and the block comes up out of it. */
+  canvas.departing {
+    opacity: 0;
+    transition: opacity var(--leave, 420ms) var(--ease-in);
+  }
+  canvas.arriving {
+    animation: fade-in var(--arrive, 700ms) var(--ease-out) both;
+  }
   .standing {
     position: absolute;
     top: calc(var(--gutter) + var(--safe-t));

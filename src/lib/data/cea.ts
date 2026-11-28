@@ -14,7 +14,8 @@
  * answer, with the link.
  */
 
-import { createLimiter, getJson } from './http';
+import { dataGovLimiter } from './datagov';
+import { createLimiter, getJson, type Limiter } from './http';
 import type { DataSource, Result } from './types';
 
 export const CEA_RESOURCE = 'd_07c63be0f37e6e59c07a4ddc2fd87fcb';
@@ -158,11 +159,12 @@ export interface CeaConfig {
 }
 
 let config: CeaConfig = {};
-let limiter = createLimiter(4, 10000);
+/** Its own pace only when one is set; otherwise every data.gov.sg search keeps one pace (datagov.ts), so the host never sees twice its limit. */
+let limiter: Limiter | null = null;
 
 export function configureCea(next: CeaConfig): void {
   config = { ...next };
-  limiter = createLimiter(Math.max(1, next.ratePer10s ?? 4), 10000);
+  limiter = next.ratePer10s ? createLimiter(Math.max(1, next.ratePer10s), 10000) : null;
 }
 
 /**
@@ -186,7 +188,7 @@ export async function lookupAgent(input: string, options: { signal?: AbortSignal
   const r = await getJson(`${config.baseUrl ?? 'https://data.gov.sg'}/api/action/datastore_search?${params}`, {
     service: 'datagov',
     signal: options.signal,
-    limiter,
+    limiter: limiter ?? dataGovLimiter(),
     retries: 1
   });
   if (!r.ok) return r.result;

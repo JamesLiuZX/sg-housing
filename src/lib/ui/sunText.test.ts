@@ -78,6 +78,14 @@ describe('the sun sentence, true to the blocks round the flat', () => {
     expect(text).toMatch(/^Direct sun (now )?in the living room/);
     expect(text).not.toMatch(/Blk|shades/);
   });
+
+  it('never runs a room’s number into the time: "bedroom 2 from 2:10 to 7:05 pm"', () => {
+    const plan = templateById('improved-3room-65')!.plan;
+    const scene = openScene(plan, northForFacing(plan, 295));
+    const sun = sunAt(june, 15 * 60);
+    const text = sunSummary(plan, roomsAt(windowsAt(scene, sun)), sunDay(scene, june), sun, 15 * 60, sunTimes(june).rise);
+    expect(text).toBe('Direct sun in the living room and bedroom 2 from 2:10 to 7:05 pm.');
+  });
 });
 
 describe('through the year', () => {

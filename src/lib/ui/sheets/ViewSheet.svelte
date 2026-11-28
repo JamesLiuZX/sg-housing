@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fade } from 'svelte/transition';
-  import { PROPERTY_SOURCE } from '../../data';
+  import { loadBlockIndexInfo, PROPERTY_SOURCE } from '../../data';
   import type { Viewer } from '../../engine/Viewer';
   import {
     EYE,
@@ -42,6 +42,18 @@
 
   /** The footprints the outlook is worked out from: the dataset the block index is built from. */
   const FOOTPRINTS = 'https://data.gov.sg/datasets/d_16b157c52ed637edd6ba1232e026258d/view';
+
+  // The dates under the sources: when Blk's copy of the footprints was made, and when the block's storeys were read.
+  let built = $state<string | null>(null);
+  $effect(() => {
+    const ctl = new AbortController();
+    void loadBlockIndexInfo(ctl.signal).then((r) => {
+      if (r.status === 'ok') built = r.data.built;
+    });
+    return () => ctl.abort();
+  });
+  const day = (t: string | number) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  const storeysRead = $derived(session.place?.facts.status === 'ok' ? day(session.place.facts.fetchedAt) : null);
 
   const plan = $derived(session.plan);
   const view = $derived(session.outlook);
@@ -260,8 +272,8 @@
     against the HDB buildings within {REACH} m at their recorded heights. Not counted: trees, buildings that are not HDB's, HDB blocks still being built,
     and blocks across the postal sector boundary. A typical layout stands in for the real flat, so its windows may sit a little differently.
   </p>
-  <Source by="HDB" via="data.gov.sg" href={FOOTPRINTS} note="footprints, HDB Existing Building" />
-  <Source by="HDB" via="data.gov.sg" href={PROPERTY_SOURCE.url} note="storeys, {PROPERTY_SOURCE.name}" />
+  <Source by="HDB" via="data.gov.sg" href={FOOTPRINTS} asOf={built ? `Blk’s copy ${day(built)}` : undefined} note="footprints, HDB Existing Building" />
+  <Source by="HDB" via="data.gov.sg" href={PROPERTY_SOURCE.url} asOf={storeysRead ? `read ${storeysRead}` : undefined} note="storeys, {PROPERTY_SOURCE.name}" />
 {/if}
 
 <style>
@@ -455,8 +467,8 @@
     align-items: baseline;
   }
   dt {
-    font: 600 11px/1.3 var(--font-mark);
-    letter-spacing: 0.06em;
+    font: var(--sheet-label);
+    letter-spacing: var(--sheet-label-track);
     text-transform: uppercase;
     color: var(--ink-2);
   }
@@ -475,8 +487,8 @@
   }
   h3 {
     margin: 0 0 6px;
-    font: 700 15px/1 var(--font-mark);
-    letter-spacing: 0.04em;
+    font: var(--sheet-head);
+    letter-spacing: 0.02em;
     text-transform: uppercase;
   }
   .facing ul {

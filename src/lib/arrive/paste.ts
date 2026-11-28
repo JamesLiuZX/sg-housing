@@ -104,6 +104,9 @@ function tidy(text: string): string {
     .replace(/[“”]/g, '"')
     .replace(/[‐‑‒–—−]/g, '-')
     .replace(/[*_~]/g, ' ')
+    // Every run of white space as one space, or one line break where it held one: with long runs kept, the
+    // patterns' optional separators could split a run in polynomially many ways, and one paste froze the page.
+    .replace(/\s+/g, (w) => (w.includes('\n') ? '\n' : ' '))
     .toUpperCase();
 }
 
@@ -237,11 +240,12 @@ function areaIn(s: { text: string }): { sqm: number; sqft: number | null } | nul
 const STOREY_WORD = '(?:FLOORS?|FLRS?|STOREYS?|STORIES|STOREY|LEVELS?|LVLS?)';
 const ORD = '(?:ST|ND|RD|TH)?';
 const UNIT_NO = /(?:#\s?|UNIT\s+(?:NO\.?\s*)?:?\s*#?\s?)0?(\d{1,2})\s?-\s?\d{1,5}[A-Z]?(?![\d-])/g;
-const RANGE_AFTER_WORD = new RegExp(`${STOREY_WORD}(?:\\s+(?:LEVEL|RANGE|BAND|NO\\.?))?\\s*[:=(]?\\s*#?\\s*0?(\\d{1,2})${ORD}\\s*(?:TO|-|~|AND)\\s*0?(\\d{1,2})${ORD}(?![\\d.,])`, 'g');
+// One \s* between any two tokens, each optional token carrying its own: the same texts, and no way to split white space.
+const RANGE_AFTER_WORD = new RegExp(`${STOREY_WORD}(?:\\s+(?:LEVEL|RANGE|BAND|NO\\.?))?\\s*(?:[:=(]\\s*)?(?:#\\s*)?0?(\\d{1,2})${ORD}\\s*(?:TO|-|~|AND)\\s*0?(\\d{1,2})${ORD}(?!\\d|[.,]\\d)`, 'g');
 const RANGE_BEFORE_WORD = new RegExp(`(?<![\\d#-])0?(\\d{1,2})${ORD}\\s*(?:TO|-|~)\\s*0?(\\d{1,2})${ORD}\\s*${STOREY_WORD}\\b`, 'g');
 const RANGE_BARE = /(?<![\d#\-$.,])\b0?(\d{1,2})\s+TO\s+0?(\d{1,2})\b(?!\s*(?:MINS?|MINUTES?|KM|M\b|YEARS?|YRS?|%|SQ|PM|AM|DAYS?|WEEKS?|MONTHS?|K\b|BED|ROOM|RM|PAX|PEOPLE|STOPS?|BUS))/g;
 const EXACT_AFTER_WORD = new RegExp(
-  `${STOREY_WORD}\\s*(?:NO\\.?)?\\s*[:=]?\\s*#?\\s*0?(\\d{1,2})(?![\\d.,A-Z]|\\s*(?:TO|-|~|AND)\\s*\\d|\\s*(?:SQ|M2|SQM|-?\\s*ROOMS?|RMS?|BED|BR))`,
+  `${STOREY_WORD}\\s*(?:NO\\.?\\s*)?(?:[:=]\\s*)?(?:#\\s*)?0?(\\d{1,2})(?![\\dA-Z]|[.,]\\d|\\s*(?:TO|-|~|AND)\\s*\\d|\\s*(?:SQ|M2|SQM|-?\\s*ROOMS?|RMS?|BED|BR))`,
   'g'
 );
 const EXACT_ORDINAL = new RegExp(`(?<![\\d.])0?(\\d{1,2})(?:ST|ND|RD|TH)\\s+${STOREY_WORD}\\b`, 'g');
@@ -253,12 +257,19 @@ const BAND = new RegExp(`\\b(?:VERY\\s+|SUPER\\s+)?(HIGH|HIGHER|MID|MIDDLE|LOW|L
 
 const storeyOk = (n: number) => n >= 1 && n <= TOP_STOREY;
 
+/** A storey range as HDB publishes them: threes from the first storey (1 to 3, 4 to 6) in its resale records, fives (1 to 5, 6 to 10) on its flat portal. */
+export function hdbBand(from: number, to: number): boolean {
+  return (to === from + 2 && from % 3 === 1) || (to === from + 4 && from % 5 === 1);
+}
+
 /** Every way of giving a storey, most precise first; the first kind found wins. */
 function storeyIn(s: { text: string }): Storey | null {
   const found: Storey[] = [];
   for (const m of take(s, UNIT_NO, (m) => storeyOk(+m[1]))) found.push({ kind: 'exact', storey: +m[1] });
   const range = (m: RegExpExecArray) => storeyOk(+m[1]) && storeyOk(+m[2]) && +m[1] < +m[2];
-  for (const re of [RANGE_AFTER_WORD, RANGE_BEFORE_WORD, RANGE_BARE]) for (const m of take(s, re, range)) found.push({ kind: 'range', from: +m[1], to: +m[2] });
+  for (const re of [RANGE_AFTER_WORD, RANGE_BEFORE_WORD]) for (const m of take(s, re, range)) found.push({ kind: 'range', from: +m[1], to: +m[2] });
+  // With no storey word beside it, "2 to 4" is as likely a viewing time or a count: only a range HDB publishes is read.
+  for (const m of take(s, RANGE_BARE, (m) => range(m) && hdbBand(+m[1], +m[2]))) found.push({ kind: 'range', from: +m[1], to: +m[2] });
   for (const re of [EXACT_AFTER_WORD, EXACT_ORDINAL]) for (const m of take(s, re, (m) => storeyOk(+m[1]) && +m[1] > 0)) found.push({ kind: 'exact', storey: +m[1] });
   for (const m of take(s, ABOVE, (m) => (m[2] ? !!(m[1] || m[3]) && storeyOk(+m[2]) : storeyOk(+m[4])))) found.push({ kind: 'above', from: +(m[2] ?? m[4]) });
   for (const m of take(s, BAND)) {

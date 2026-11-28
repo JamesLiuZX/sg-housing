@@ -38,6 +38,8 @@ export interface SideMarks {
   ray: string;
   /** Where the arrowhead goes, and the bearing it points along. */
   head: { x: number; y: number; angle: number };
+  /** The middle of the side as drawn, where a focus ring goes. */
+  at: { x: number; y: number };
 }
 
 /** The marks for one side, scaled to the ground shown. */
@@ -51,7 +53,8 @@ export function sideMarks(f: Facade, box: Box): SideMarks {
   return {
     line: `M${p(f.a[0], f.a[1])}L${p(f.b[0], f.b[1])}`,
     ray: `M${p(mx, my, off * 1.8)}L${p(mx, my, off * 5)}`,
-    head: { x: mx + ox * off * 5, y: -my + oy * off * 5, angle: f.bearing }
+    head: { x: mx + ox * off * 5, y: -my + oy * off * 5, angle: f.bearing },
+    at: { x: mx + ox * off, y: -my + oy * off }
   };
 }
 

@@ -29,9 +29,14 @@ export function storeyTag(n: number): string {
   return `#${String(Math.max(0, Math.round(n))).padStart(2, '0')}`;
 }
 
-/** "$890,000". */
+/** "$890,000": a price as a person writes it in a message of their own, such as the letter to an agent. On screen, `dollars`. */
 export function money(n: number): string {
   return `$${String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')}`;
+}
+
+/** "S$890,000": every price Blk shows. A difference is written without its sign, which the words round it give ("S$20,000 below"). */
+export function dollars(n: number): string {
+  return `S${money(Math.abs(n))}`;
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -124,7 +129,7 @@ export function soldRanges(r: ResaleSummary | null): [number, number][] {
 export function saleWords(s: Resale): { where: string; what: string } {
   const g = storeyRange(s.storeyRange);
   const range = g ? `${storeyTag(g[0])} to ${storeyTag(g[1])}` : s.storeyRange.toLowerCase();
-  return { where: `${range} · ${typeWords(s.flatType)} · ${sqmText(s.floorArea)}`, what: `${money(s.price)} · ${monthYear(s.month)}` };
+  return { where: `${range} · ${typeWords(s.flatType)} · ${sqmText(s.floorArea)}`, what: `${dollars(s.price)} · ${monthYear(s.month)}` };
 }
 
 /** "Faces WNW · 295°", as parts. */

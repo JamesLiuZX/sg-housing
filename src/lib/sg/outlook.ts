@@ -413,7 +413,8 @@ function capital(s: string): string {
 
 /** A room as a sentence names it: "the living room", "bedroom 2", "the master bedroom". */
 export function roomWords(name: string): string {
-  const n = name.toLowerCase();
+  // WC stays an abbreviation in a sentence: "the WC", "the bath/WC 2".
+  const n = name.toLowerCase().replace(/\bwc\b/g, 'WC');
   if (/^living( room)?$/.test(n)) return 'the living room';
   if (n === 'living/dining') return 'the living and dining room';
   if (n === 'kitchen/dining') return 'the kitchen and dining room';
@@ -636,5 +637,6 @@ export function viewQuestion(plan: Plan, view: Outlook | null): string | null {
   if (!stop) return `A model of the block shows no HDB block above eye level in front of ${said} within ${REACH} m. What does it look out on?`;
   const near = w.seen.find((s) => s.b.postal === stop.b.postal)?.near ?? stop.at;
   const off = near < AGAINST ? 'right outside' : `about ${metres(near)} m away`;
-  return `${capital(said)} ${stop.b.own ? 'faces' : 'looks at'} ${buildingWords(stop.b)}, ${off}. Is that the view from this unit?`;
+  // What stands in front is the model's reading of the block's footprints, so the letter says whose reading it is.
+  return `In a model of the block, ${said} ${stop.b.own ? 'faces' : 'looks at'} ${buildingWords(stop.b)}, ${off}. Is that the view from this unit?`;
 }

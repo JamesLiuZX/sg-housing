@@ -45,10 +45,16 @@
   // ── Coming back ──
   const last = $derived(shortlist.last);
   const saved = $derived(shortlist.list.length);
-  /** The ways in that need nothing typed, at most three: back to the last flat, the shortlist, then the bundled block and the typical flat. */
-  const ways = $derived(
-    (['last', 'shortlist', 'demo', 'typical'] as const).filter((w) => (w === 'last' ? !!last : w === 'shortlist' ? saved > 0 : true)).slice(0, 3)
-  );
+  /**
+   * The ways in that need nothing typed, never more than three, so the poster stays a poster above the search. A
+   * returning visitor's own flats come first: the last one looked at, then the shortlist. Then the bundled block, which
+   * needs no network. The typical flat comes last, and is the one left out when a visitor has both of their own: the
+   * bundled block leads to typical layouts too, standing in a real block, and anyone new still sees both.
+   */
+  const ways = $derived.by(() => {
+    const own = [...(last ? (['last'] as const) : []), ...(saved > 0 ? (['shortlist'] as const) : [])];
+    return [...own, 'demo' as const, ...(own.length < 2 ? (['typical'] as const) : [])];
+  });
 
   /** A saved flat opens as a link to it would: its block, with its storey, side and type chosen. */
   function openSaved(s: Saved): void {

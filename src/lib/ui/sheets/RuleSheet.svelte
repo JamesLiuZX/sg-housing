@@ -69,7 +69,7 @@
     <h3>{verdict.title}</h3>
     <p class="where">
       {#if joined}
-        Taken down: {joinedNames(joined)} are one space of <span class="num">{joined.areaSqm.toFixed(1)} m²</span>
+        Taken down: {joinedNames(joined)} are one space of <span class="num">{joined.areaSqm.toFixed(1)}</span>&nbsp;m²
       {:else}
         {wallPlace(session.plan, wall)}{wallPlace(session.plan, wall) ? ' · ' : ''}<span class="num">{wallLength(wall)}</span>
       {/if}
@@ -142,8 +142,8 @@
   .label,
   .topic {
     margin: 0;
-    font: 600 12px/1 var(--font-mark);
-    letter-spacing: 0.07em;
+    font: var(--sheet-label);
+    letter-spacing: var(--sheet-label-track);
     text-transform: uppercase;
     color: var(--ink-2);
   }

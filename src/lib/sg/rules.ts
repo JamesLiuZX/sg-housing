@@ -197,7 +197,7 @@ export const RULES: readonly Rule[] = [
       'Whatever is fixed inside comes out within 48 hours of being told to.',
       'The door and ventilation openings are never altered; at least a quarter of the openings stays uncovered.',
       'Floor tiles in wet cement mortar, one layer, at most 50 mm with the screed.',
-      'HDB has built a shelter into every flat since 1996; older flats have none.'
+      'HDB has built one into every flat since 1996.'
     ],
     sources: [SOURCES.building, SOURCES.shelter, SOURCES.mynicehome],
     keys: ['shelter', 'bomb shelter', 'household shelter', 'hs', 'bunker', 'store room', 'storeroom', 'storage', 'steel door', 'scdf']
@@ -287,10 +287,12 @@ export const RULES: readonly Rule[] = [
     topic: 'Finishes and fittings',
     answer: 'Permit needed',
     what: 'Installing or replacing a window needs a permit, and only a BCA-approved window contractor listed with HDB may do the work.',
+    // HDB's window page heads its section on these windows "strictly not allowed", then sets out how a barrier is replaced.
     conditions: [
+      'Full-height, three-quarter and bay windows may not be replaced; HDB may allow it where a damaged frame has to be replaced whole.',
+      'Where HDB allows it, the safety barrier built into the window is replaced to one of BCA’s standard designs, or to a Professional Engineer’s design approved by BCA.',
       'Casement leaves 500 to 700 mm wide; sliding panels 500 to 1,200 mm.',
       'In flats handed over from 1 July 2007, new windows keep the colour, proportions and type of HDB’s.',
-      'Full-height, three-quarter and bay windows keep their safety barrier, replaced only to a BCA standard design or a Professional Engineer’s.',
       'The open balcony of a flat handed over from 1 July 2007, or of a DBSS flat, may not be closed in.',
       'Window works are finished within 2 weeks of the permit.',
       'Window film reflects no more than 20% of daylight.'
@@ -324,7 +326,7 @@ export const RULES: readonly Rule[] = [
     conditions: [
       'Installed by a BCA-trained air-conditioner installer.',
       'Condensing units never along the common corridor; an air-con ledge holds nothing else and is not enclosed.',
-      'Pipes run inside the flat, never through concrete; the condensate drains to a floor trap.',
+      'No pipe embedded in a concrete slab, column or beam; a tiled precast facade panel takes one 50 by 50 mm opening at most for it; the condensate drains to a floor trap in the flat.',
       'In a 40-amp flat, at most 2 split condensing units, 110 kg per wall panel.',
       'An installation report goes to the HDB Branch within 14 days.',
       'Blocks completed before 1994 and not upgraded: a new power point or isolator for it needs an electrical permit.'
@@ -409,7 +411,7 @@ export const RULES: readonly Rule[] = [
       'Neighbours within 2 units are told in writing at least 5 days before.',
       'Hacking walls or floors takes no more than 3 days in a row, with at most 2 power tools at once.',
       'Everything is done within 1 month of the permit, or 3 months in a newly completed block.',
-      'DIY drilling and hammering: not between 10.30pm and 7am.'
+      'HDB asks for no DIY drilling or hammering between 10.30pm and 7am.'
     ],
     sources: [SOURCES.important, SOURCES.mynicehome],
     keys: ['hours', 'time', 'when', 'noise', 'noisy', 'weekend', 'saturday', 'sunday', 'public holiday', 'neighbours', 'notice', 'how long', 'drilling']
@@ -439,7 +441,8 @@ export function rulesFor(age: FlatAge): Rule[] {
     }
     if (r.id === 'ceiling' && c < ASBESTOS_BEFORE) return { ...r, conditions: [...r.conditions, `This block was completed in ${c}, before 1991.`] };
     if (r.id === 'bath-tiles' || r.id === 'bath-bigger') return { ...r, conditions: [bathNote(age), ...r.conditions] };
-    if (r.id === 'shelter' && c < SHELTERS_FROM) return { ...r, conditions: [`This block was completed in ${c}, before 1996: its flats were built without one.`, ...r.conditions] };
+    // HDB says only that every flat since 1996 has one, so an older block's flats may have none: no more than that.
+    if (r.id === 'shelter' && c < SHELTERS_FROM) return { ...r, conditions: [`This block was completed in ${c}, before 1996: its flats may have none.`, ...r.conditions] };
     return r;
   });
 }

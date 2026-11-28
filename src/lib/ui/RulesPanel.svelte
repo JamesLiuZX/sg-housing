@@ -105,7 +105,7 @@
               <p class="where">
                 {#if joined}
                   {joined.rooms.length > 3 ? `${joined.rooms.length} rooms` : joinedNames(joined)}, now one space ·
-                  <span class="num">{joined.areaSqm.toFixed(1)} m²</span>
+                  <span class="num">{joined.areaSqm.toFixed(1)}</span>&nbsp;m²
                 {:else}
                   {place ? `${place} · ` : ''}<span class="num">{wallLength(wall)}</span>
                 {/if}

@@ -213,10 +213,12 @@ uniform vec4 uMapRect${i};
 uniform vec4 uMapGrid${i};
 uniform vec4 uMapKind${i};`
   ).join('');
-  // Finest first, each laid over the ones after it.
-  const layers = FIELDS.map(
-    (_, i) => `  f = blkMapField(uMap${i}A, uMap${i}B, uMapRect${i}, uMapGrid${i}, uMapKind${i}, p, base, g);\n  glow += g * (1.0 - m.a);\n  m += f * (1.0 - m.a);`
-  ).join('\n');
+  // Finest first, each laid over the ones after it. Once the finer ones cover a point, a coarser one would add
+  // less than a thousandth there, so it is not read at all: on the table near the block that is most of the map.
+  const layers = FIELDS.map((_, i) => {
+    const one = `f = blkMapField(uMap${i}A, uMap${i}B, uMapRect${i}, uMapGrid${i}, uMapKind${i}, p, dpx, dpy, base, g);\n    glow += g * (1.0 - m.a);\n    m += f * (1.0 - m.a);`;
+    return i === 0 ? `  ${one}` : `  if (m.a < 0.999) {\n    ${one}\n  }`;
+  }).join('\n');
   return /* glsl */ `
 uniform float uMapOn;
 uniform sampler2D uMapFade;
@@ -234,11 +236,16 @@ vec3 blkMapTone(vec3 c, float mode, vec3 base) {
   return mix(base, mix(vec3(l), c, uMapPhoto.y) * uMapPhoto.z + uMapPhoto.w, uMapPhoto.x);
 }
 // One field: its shown drawing (A) and the one coming in over it (B), each tile faded in on its own, softly edged.
-// kind: how A and B are printed (x, y) and whether each is there at all (z, w).
-vec4 blkMapField(sampler2D ta, sampler2D tb, vec4 rect, vec4 grid, vec4 kind, vec2 p, vec3 base, out vec3 glow) {
+// kind: how A and B are printed (x, y) and whether each is there at all (z, w). dpx, dpy: how p changes across a
+// pixel, taken where every pixel runs (blkMap), since a field may be read for some pixels of a block and not others.
+vec4 blkMapField(sampler2D ta, sampler2D tb, vec4 rect, vec4 grid, vec4 kind, vec2 p, vec2 dpx, vec2 dpy, vec3 base, out vec3 glow) {
   glow = vec3(0.0);
   if (kind.z + kind.w < 0.5) return vec4(0.0);
   vec2 uv = (p - rect.xy) * rect.zw;
+  // Outside its square a field's edge is nothing, and so is all it adds: nothing is read.
+  if (uv.x <= 0.0 || uv.y <= 0.0 || uv.x >= 1.0 || uv.y >= 1.0) return vec4(0.0);
+  vec2 gx = dpx * rect.zw;
+  vec2 gy = dpy * rect.zw;
   vec2 cell = clamp(floor(uv * grid.xy), vec2(0.0), grid.xy - 1.0);
   vec2 f = texture2D(uMapFade, (vec2(cell.x, cell.y + grid.z) + 0.5) / uMapFadeSize).rg;
   vec2 e = smoothstep(vec2(0.0), vec2(grid.w), uv) * smoothstep(vec2(0.0), vec2(grid.w), 1.0 - uv);
@@ -248,12 +255,12 @@ vec4 blkMapField(sampler2D ta, sampler2D tb, vec4 rect, vec4 grid, vec4 kind, ve
   vec3 ga = vec3(0.0);
   vec3 gb = vec3(0.0);
   if (kind.z > 0.5) {
-    vec3 c = texture2D(ta, uv).rgb;
+    vec3 c = textureGrad(ta, uv, gx, gy).rgb;
     a = vec4(blkMapTone(c, kind.x, base), 1.0) * f.r * edge;
     if (kind.x > 0.5 && kind.x < 1.5) ga = c * uMapGlow * a.a;
   }
   if (kind.w > 0.5) {
-    vec3 c = texture2D(tb, uv).rgb;
+    vec3 c = textureGrad(tb, uv, gx, gy).rgb;
     b = vec4(blkMapTone(c, kind.y, base), 1.0) * f.g * edge;
     if (kind.y > 0.5 && kind.y < 1.5) gb = c * uMapGlow * b.a;
   }
@@ -265,6 +272,8 @@ vec4 blkMap(vec2 p, vec3 base, out vec3 glow) {
   vec4 f;
   vec3 g;
   glow = vec3(0.0);
+  vec2 dpx = dFdx(p);
+  vec2 dpy = dFdy(p);
 ${layers}
   glow *= uMapOn;
   return m * uMapOn;

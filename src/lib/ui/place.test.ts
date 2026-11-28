@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { lookupDemo } from '../data';
 import {
   candidateFor,
+  dollars,
   factsLine,
   flatOptions,
   money,
@@ -24,6 +25,9 @@ describe('words for a place', () => {
     expect(storeyTag(25)).toBe('#25');
     expect(money(890000)).toBe('$890,000');
     expect(money(1100000)).toBe('$1,100,000');
+    // On screen every price is in Singapore dollars, and a difference loses its sign to the words round it.
+    expect(dollars(890000)).toBe('S$890,000');
+    expect(dollars(-20000)).toBe('S$20,000');
     expect(typeWords('4 ROOM')).toBe('4-room');
     expect(typeWords('EXECUTIVE')).toBe('Executive');
     expect(typeWords('MULTI-GENERATION')).toBe('Multi-generation');
@@ -41,7 +45,7 @@ describe('words for a place', () => {
     const d = lookupDemo();
     const sales = salesAt(ok(d.resales), 25);
     expect(sales.length).toBeGreaterThan(0);
-    expect(saleWords(sales[0])).toEqual({ where: '#25 to #27 · 3-room · 69 m²', what: '$890,000 · Sep 2026' });
+    expect(saleWords(sales[0])).toEqual({ where: '#25 to #27 · 3-room · 69 m²', what: 'S$890,000 · Sep 2026' });
     expect(salesAt(ok(d.resales), 1)).toEqual([]);
     // The latest sale was on #25 to #27, so the stage opens in the middle of it.
     expect(usualStorey(d, 30)).toBe(26);

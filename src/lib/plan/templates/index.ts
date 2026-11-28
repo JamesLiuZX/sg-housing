@@ -22,20 +22,20 @@ import { point4room87 } from './point4room87';
  * What the library stands for, in the resale records of December 2024 to
  * November 2026: 50,991 sales, a sale counting when a layout of its type lists
  * its model and its floor area and lease start fall within that layout's
- * ranges, whatever its block. The first three layouts stood for 34.8%. The
- * nine stand for 50.2%: 4-room 25.3%, 5-room 16.3%, 3-room 8.7% of all sales,
- * with the New Generation 4-room and the older 5-room Improved counted at the
- * ranges planned for them (91 to 99 m² leased 1975 to 1990; 117 to 128 m²
- * leased 1984 to 1999). The largest groups still without a layout of their own:
- *   4-room Model A leased 1984 to 2001, 96 to 111 m²          6,217  12.2%
- *   3-room New Generation, 1977 to 1985                        3,544   7.0%
- *   5-room Improved of 1979 to 2002 outside both 5-room ranges  1,906   3.7%
- *   executive apartments, 1986 to 2001                         1,594   3.1%
- *   2-room flats, every model                                  1,581   3.1%
- *   3-room Model A of the 1980s, 72 to 79 m²                   1,511   3.0%
- *   3-room Improved outside 63 to 70 m² or 1970 to 1980         1,353   2.7%
- *   4-room Simplified, 1985 to 1993                            1,336   2.6%
- *   executive maisonettes, on two floors                       1,244   2.4%
+ * ranges below, whatever its block. The nine stand for 22,801 of them, 44.7%:
+ * 4-room 25.3%, 5-room 10.8%, 3-room 8.7% of all sales (counted on 28 November
+ * 2026 with the ranges as registered here, by layouts-c's coverage.py). The
+ * largest groups still without a layout of their own (leases and areas are
+ * the middle 90% of each group):
+ *   4-room Model A leased 1984 to 2001, 96 to 111 m²              6,217  12.2%
+ *   5-room Improved leased 1981 to 2002, outside 1998 to 2002     4,707   9.2%
+ *   3-room New Generation, 1977 to 1985                            3,544   7.0%
+ *   executive apartments, 1986 to 2001                             1,594   3.1%
+ *   2-room flats, every model                                      1,581   3.1%
+ *   3-room Model A leased 1983 to 2007, 72 to 79 m²                1,511   3.0%
+ *   3-room Improved outside 63 to 70 m² or 1970 to 1980             1,353   2.7%
+ *   4-room Simplified, 1985 to 1993                                1,336   2.6%
+ *   executive maisonettes, on two floors                           1,244   2.4%
  */
 
 /** `flat_type`, as the resale dataset writes it. */

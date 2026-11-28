@@ -33,7 +33,7 @@
 <!-- The dot is for the eye; a screen reader hears a comma, so "28 Nov 2026" and the note are not run together. -->
 <p class="source">
   Source:
-  {#if href}<a {href} target="_blank" rel="noopener noreferrer">{name}</a>{:else}{name}{/if}{#if asOf}<span aria-hidden="true">{' · '}</span><span class="visually-hidden">, </span>{asOf}{/if}{#if note}<span
+  {#if href}<a {href} target="_blank" rel="noopener noreferrer">{name}</a>{:else}{name}{/if}{#if asOf}<span aria-hidden="true">{' · '}</span><span class="visually-hidden">, </span><span class="as">{asOf}</span>{/if}{#if note}<span
       aria-hidden="true">{' · '}</span
     ><span class="visually-hidden">, </span>{note}{/if}
 </p>
@@ -46,6 +46,10 @@
     line-height: 1.5;
     letter-spacing: 0.01em;
     color: var(--ink-2);
+  }
+  /* A date is never broken across two lines: "read 28 / Nov 2026" reads as two facts. */
+  .as {
+    white-space: nowrap;
   }
   a {
     color: inherit;

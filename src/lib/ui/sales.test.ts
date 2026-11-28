@@ -227,8 +227,8 @@ describe('the price axis', () => {
   });
 
   it('writes the whole axis one way', () => {
-    expect(axisMoney([700000, 800000, 900000])).toEqual(['$700K', '$800K', '$900K']);
-    expect(axisMoney([750000, 1000000, 1250000])).toEqual(['$0.75M', '$1.0M', '$1.25M']);
+    expect(axisMoney([700000, 800000, 900000])).toEqual(['S$700k', 'S$800k', 'S$900k']);
+    expect(axisMoney([750000, 1000000, 1250000])).toEqual(['S$0.75M', 'S$1.0M', 'S$1.25M']);
   });
 });
 

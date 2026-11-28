@@ -47,6 +47,16 @@
   --spring: cubic-bezier(0.2, 1.25, 0.35, 1);
   --spring-snappy: cubic-bezier(0.2, 1.1, 0.3, 1);
 
+  /*
+   * The sheet's three kinds of heading, the same in every sheet: a part of a sheet ("Can I buy it", "Getting around"),
+   * with a rule above it; a section within one ("Last 24 months", "Facing"); and a small label over a figure, a row or
+   * a list ("Lease", "Primary schools within 1 km"). All in the titles' face, upper case: figures keep the mono face.
+   */
+  --sheet-part: 600 22px/1.05 var(--font-mark);
+  --sheet-head: 600 17px/1.1 var(--font-mark);
+  --sheet-label: 600 12px/1.2 var(--font-mark);
+  --sheet-label-track: 0.06em;
+
   /* Distance from the edge of the screen to anything floating on it. */
   --gutter: 12px;
   --safe-t: env(safe-area-inset-top, 0px);
@@ -202,6 +212,11 @@ a {
   display: block;
   touch-action: none;
   outline: none;
+}
+/* Focused from the keyboard, to be turned by its keys: a ring just inside the edge of the screen. */
+.stage > canvas:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -4px;
 }
 
 /* A layer that covers the stage and lets touches through to the model, except on its own controls. */

@@ -169,6 +169,14 @@ describe('findBlocks: what people type', () => {
     expect(find('AMK').slice(0, 50).every((p) => at(p).street.startsWith('ANG MO KIO'))).toBe(true);
   });
 
+  it('never reads a street type as initials: no HDB block is on Orchard Road or Raffles Place', () => {
+    // RD once read as R(IVERVALE) D(R), and PL as P(INE) L(ANE), or as the start of PLANTATION.
+    for (const typed of ['Orchard Road', 'orchard rd', 'Tanglin Road', 'Bukit Timah Road', 'Holland Road', 'Road', 'Raffles Place']) expect(find(typed)).toEqual([]);
+    expect(top('AMK Ave 10')).toBe(BOOK.onStreet.get('ANG MO KIO AVE 10')![0].postal);
+    expect(find('Ghim Moh Road').map(at).every((a) => a.street === 'GHIM MOH RD')).toBe(true);
+    expect(top('19 Ghim Moh Road')).toBe('270019');
+  });
+
   it('keeps a result whose text carries an estate name, below exact ones', () => {
     expect(top('Blk 525B Pasir Ris St 51 Costa Ris')).toBe('512525');
   });

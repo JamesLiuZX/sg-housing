@@ -125,7 +125,7 @@
     {@const now = lotsNow(lots.data, c.code, lots.at)}
     {#if now.state === 'fresh'}
       <span class="live" class:full={now.lots.free === 0}>
-        <span class="num">{now.lots.free}</span> of <span class="num">{now.lots.total}</span> lots free<span class="at num"> · {sgClock(now.at)}</span>
+        <span class="num">{now.lots.free}</span> of <span class="num">{now.lots.total}</span> lots free<span class="at num">{' · '}{sgClock(now.at)}</span>
       </span>
     {:else if now.state === 'stale'}
       <span class="live quiet">No current count: its last report was {readAt(now.at)}</span>
@@ -407,14 +407,14 @@
   }
   h3 {
     margin: 0 0 2px;
-    font: 700 21px/1 var(--font-mark);
+    font: var(--sheet-part);
     letter-spacing: 0.02em;
     text-transform: uppercase;
   }
   .band {
     margin-top: 16px;
-    font: 500 10.5px/1.3 var(--font-mono);
-    letter-spacing: 0.1em;
+    font: var(--sheet-label);
+    letter-spacing: var(--sheet-label-track);
     text-transform: uppercase;
     color: var(--ink-2);
   }

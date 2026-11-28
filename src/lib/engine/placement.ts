@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Facade } from '../data/types';
 import { mainFacade } from '../plan/facing';
-import { centroid } from '../plan/geometry';
+import { centroid, frameOf, pointInPoly } from '../plan/geometry';
 import type { Plan } from '../plan/types';
 import { floorY } from './site';
 import { clamp } from './tween';
@@ -37,6 +37,41 @@ export interface Placement {
 }
 
 const DEG = Math.PI / 180;
+
+/** The four sides of a flat's bounding box, by the world axis they face: plan x is world x, plan y (down the page) world z. */
+export interface BoxSides {
+  minX: boolean;
+  maxX: boolean;
+  minZ: boolean;
+  maxZ: boolean;
+}
+
+/**
+ * The sides of the flat's box its outside windows look out through. A window
+ * looks out where the ground just beyond its wall is not the flat's; a window
+ * between two of the flat's rooms looks out nowhere. Each counts for the side
+ * its outward normal is nearest to.
+ */
+export function windowSides(plan: Plan): BoxSides {
+  const out: BoxSides = { minX: false, maxX: false, minZ: false, maxZ: false };
+  for (const o of plan.openings) {
+    const wall = o.type === 'window' ? plan.walls.find((w) => w.id === o.wall) : undefined;
+    if (!wall) continue;
+    const f = frameOf(wall);
+    const mid = o.at + o.w / 2;
+    const px = wall.a[0] + f.dx * mid;
+    const py = wall.a[1] + f.dy * mid;
+    const reach = wall.t / 2 + 300;
+    for (const s of [1, -1]) {
+      if (pointInPoly(px + f.nx * reach * s, py + f.ny * reach * s, plan.outline)) continue;
+      const nx = f.nx * s;
+      const ny = f.ny * s;
+      if (Math.abs(nx) >= Math.abs(ny)) out[nx > 0 ? 'maxX' : 'minX'] = true;
+      else out[ny > 0 ? 'maxZ' : 'minZ'] = true;
+    }
+  }
+  return out;
+}
 
 /** A ground direction of the site frame (x east, y north) as the world sees it once turned. */
 export function facadeNormal(bearing: number, yaw: number): THREE.Vector3 {

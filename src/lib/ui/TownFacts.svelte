@@ -3,6 +3,7 @@
   import { monthsTo, quartersTo } from '../sg/buying';
   import { rentWords, townPriceWords } from './buyWords';
   import { titleCase, typeWords } from './place';
+  import { troubleWords } from './records';
   import { dollars, thisMonth } from './sales';
   import Source from './Source.svelte';
 
@@ -61,7 +62,7 @@
         <p class="sub">{townPriceWords(prices.data)}</p>
         <Source by="HDB" via="data.gov.sg" href={RESALE_SOURCE.url} asOf="read {day(prices.fetchedAt)}" />
       {:else}
-        <p class="sub">HDB’s resale records for the town did not load: data.gov.sg did not answer.</p>
+        <p class="sub">HDB’s resale records for the town did not load: {troubleWords(prices)}.</p>
       {/if}
     </div>
 
@@ -76,7 +77,7 @@
           <p class="sub">{rentWords(rent.data)}</p>
           <Source by="HDB" via="data.gov.sg" href={RENT_SOURCE.url} asOf="read {day(rent.fetchedAt)}" />
         {:else}
-          <p class="sub">HDB’s median rents did not load: data.gov.sg did not answer.</p>
+          <p class="sub">HDB’s median rents did not load: {troubleWords(rent)}.</p>
         {/if}
       </div>
     {/if}
@@ -97,15 +98,15 @@
     margin: 0;
     padding-top: 18px;
     border-top: 0.5px solid var(--line);
-    font: 600 22px/1.05 var(--font-mark);
+    font: var(--sheet-part);
     letter-spacing: 0.02em;
     text-transform: uppercase;
   }
   .kicker {
     display: block;
     margin-bottom: 4px;
-    font: 500 10px/1 var(--font-mono);
-    letter-spacing: 0.08em;
+    font: var(--sheet-label);
+    letter-spacing: var(--sheet-label-track);
     color: var(--ink-2);
   }
   .fig {
@@ -116,8 +117,8 @@
     border-top: 0.5px solid var(--line-soft);
   }
   .k {
-    font: 600 14px/1.1 var(--font-mark);
-    letter-spacing: 0.06em;
+    font: var(--sheet-label);
+    letter-spacing: var(--sheet-label-track);
     text-transform: uppercase;
     color: var(--ink-2);
   }

@@ -51,7 +51,7 @@ Priority: **P0** ships in the first public version, **P1** follows, **P2** later
 | Feature | Detail | P |
 |---|---|---|
 | By address | OneMap lookup, then HDB Property Information and resale records to identify the block's flat types, models and floor areas, then a matching template | P0 |
-| Template library | Original layouts drawn for this project, one per common flat type, model and era. Twelve templates cover about 85% of recent resale transactions. Mirror toggle, since half of all units are mirrored | P0 (4 templates), P1 (12) |
+| Template library | Original layouts drawn for this project, one per common flat type, model and era. The nine drawn by 28 November 2026 stand for 44.7% of the last two years' resales (counted in `src/lib/plan/templates/index.ts`). Mirror toggle, since half of all units are mirrored | P0 (4 templates), P1 (12) |
 | Orientation by tap | The block's real footprint from HDB open data; tap the facade your living room faces | P0 |
 | By floor plan | Photo, PDF or screenshot. HDB plans follow fixed drawing conventions (thick line for structural, thin for partition, dimensions in mm), so a parser can combine line detection with a vision model for labels. The user then confirms against the original, shown underneath | P1 |
 | Share into the app | On Android, forward a floor plan image from WhatsApp straight into Blk | P2 |
@@ -130,15 +130,15 @@ Written by hand, reviewed against the official source, and stored as data so it 
 | Integration | What it does | Needs |
 |---|---|---|
 | WhatsApp share sheet and `wa.me` links | Send a flat; reply about a room; enquire with a seller | Nothing |
-| WhatsApp link preview | Card with image and title | Static image at first; a small server function for per-flat images |
+| WhatsApp link preview | Card with image and title | Built: a Vercel function draws each flat's card from its block's footprint |
 | Telegram Mini App | Run inside Telegram; share to groups | A bot created in BotFather (two minutes, done by you) |
 | Calendar | Viewing slot and sun-check reminder as an `.ics` file or Google Calendar link | Nothing |
-| OneMap | Address lookup | Free token |
-| data.gov.sg | Block facts, resale history, building footprints, CEA register | Free API key for higher limits |
+| OneMap | The street map under the block | Nothing. Address search runs on the device from HDB's open data; a OneMap account would add places that are not HDB blocks |
+| data.gov.sg | Block facts, resale history, building footprints, CEA register, car park lots, forecast, dengue clusters | Nothing; an API key raises the limits for Blk's gateway |
 | HDB e-services | Deep links to quota check, floor plan purchase, permit application | Nothing |
 | Floor plan reading | Vision model behind a server function | Hosting with functions, and an API key |
 
-Everything in the first public version works on plain static hosting. The server pieces are small, stateless, and added only when a feature needs them.
+Blk runs on Vercel: a static site and a few small, stateless functions (README, Hosting). Everything still works where the functions are missing, as in development and the offline preview.
 
 ## 8. Design direction
 
@@ -176,9 +176,9 @@ Why this fits Singapore better than it fits a luxury tower: there are 13,509 HDB
 - **Flat format:** one JSON document in millimetres: walls (endpoints, thickness, kind), openings (wall, offset, width, sill and head heights, door swing), rooms (type, outline, finish), fixtures, and metadata (flat type, model, area, north bearing, source, confidence). Compressed into the link.
 - **Scene builder:** turns that document into geometry. Templates, uploaded plans and shared links all pass through the same path.
 - **Sun:** standard solar position maths, unit-tested against known values (noon altitude of 67.9° to the north on 21 June and 65.2° to the south on 21 December).
-- **Block index:** a build script downloads HDB's footprints and property information, simplifies them, and writes small files keyed by postal sector, so a lookup costs a few kilobytes. Refreshed monthly by a scheduled workflow.
-- **Live lookups:** OneMap and data.gov.sg from the browser, cached on the device.
-- **Server functions, later:** per-flat preview images, short links, floor plan reading, Telegram bot replies. No user database.
+- **Block index:** a build script downloads HDB's footprints and property information, simplifies them, and writes small files keyed by postal sector, so a lookup costs a few kilobytes, with every block's street for search on the device. Rebuilt by hand with `npm run blocks`.
+- **Live lookups:** data.gov.sg from the browser, through Blk's own gateway on the hosted site, cached on the device; OneMap's map tiles.
+- **Server functions:** the data.gov.sg gateway and per-flat preview pictures are built (Vercel). Later: floor plan reading, Telegram bot replies. No user database.
 - **Privacy:** a flat stays on the device until its owner shares the link. A link carries geometry, not identity. Uploaded plans are not kept.
 
 ```
@@ -198,13 +198,13 @@ Each milestone ends with something you can open on your phone.
 | # | Milestone | Contents | Done when |
 |---|---|---|---|
 | 1 | **Walls rise** (built) | Flat format, scene builder, one hero flat, plan-to-model opening, dollhouse and walk, real sun with the arc control, three lenses, maquette look | The hero flat loads on a phone, the sun is correct for the date, and it feels good to use |
-| 2 | **Block to flat** | Address lookup, block index, the block stage (the real block in 3D among its neighbours, storey scrubber, tap a side to place the unit), the push-in from block to flat, room strip and pins in walk mode, layout library to three flats with mirroring | Typing a real block shows that block, and choosing a storey and a side lands you in a correctly oriented flat |
-| 3 | **Know the rules** | Wall verdicts with sources, dimensions lens, bare and furnished states, block fact strip | Every wall answers "can I remove this" with a reason and a link |
-| 4 | **Pass it on** | Flat-in-a-link, WhatsApp share with snapshot, reply-in-WhatsApp, always-on label, family tour in four languages, contact card with live CEA check, Telegram Mini App | A flat sent to a family chat opens as the same flat, and the agent card verifies a real registration number |
-| 5 | **Any flat** | Template library to twelve, floor plan upload with verification, will-it-fit, try-it wall removal, sun-hours map, best time to view | A real HDB floor plan becomes a walkable model in under a minute |
-| 6 | **Launch** | Neighbouring-block shadows, compare, renovation brief, one BTO project end to end, method and data page, accessibility pass, launch material | Ready to post publicly and to send to HDB, CEA and GovTech contacts |
+| 2 | **Block to flat** (built) | Address lookup, block index, the block stage (the real block in 3D among its neighbours, storey scrubber, tap a side to place the unit), the push-in from block to flat, room strip and pins in walk mode, layout library to three flats with mirroring | Typing a real block shows that block, and choosing a storey and a side lands you in a correctly oriented flat |
+| 3 | **Know the rules** (built) | Wall verdicts with sources, dimensions lens, bare and furnished states, block fact strip | Every wall answers "can I remove this" with a reason and a link |
+| 4 | **Pass it on** (mostly built) | Flat-in-a-link, WhatsApp share with snapshot, reply-in-WhatsApp, always-on label, family tour in four languages, contact card with live CEA check, Telegram Mini App | A flat sent to a family chat opens as the same flat, and the agent card verifies a real registration number |
+| 5 | **Any flat** (partly built) | Template library to twelve, floor plan upload with verification, will-it-fit, try-it wall removal, sun-hours map, best time to view | A real HDB floor plan becomes a walkable model in under a minute |
+| 6 | **Launch** (partly built) | Neighbouring-block shadows, compare, renovation brief, one BTO project end to end, method and data page, accessibility pass, launch material | Ready to post publicly and to send to HDB, CEA and GovTech contacts |
 
-Milestone 1 is the next session's work. Milestones 2 to 4 are roughly a session each. Milestone 5 depends on hosting and an API key.
+**Where it stands on 28 November 2026.** Built: search for every HDB block on the device, from HDB's open data (13,393 of 13,509 blocks by street, the rest by postal code); the block stage on OneMap's map among its real neighbours, with their heights; nine layouts of Blk's own drawing and an honest picker that says how close each is, or that it has none; Space, Sun and Rules, with sun and shade from the neighbouring blocks through the year, and walls that come down in the model; the block's facts, resales, lease and what buying there involves, and what is near it, each with its source; the flat as a link, a picture and a caption to send, Telegram's Mini App fit, questions for the agent and a check of the agent against CEA's register; arrival from a pasted listing; a shortlist kept on the device; and the method sheet. Not built: reply-in-WhatsApp from a room, the family tour and its four languages, the agent's contact card, floor plan upload, will-it-fit, the sun-hours map, the renovation brief, a BTO project end to end, and the three layouts still to draw.
 
 ## 11. Trust and compliance
 
@@ -240,7 +240,11 @@ The assumptions in research section 9 get tested with five users each as soon as
 |---|---|---|---|
 | 1 | Name | Decided: Blk | Done |
 | 2 | Lead audience for launch | Decided: buyers first; contact card for sellers and agents as a secondary feature | Done |
-| 3 | Hosting | Decided: GitHub Pages to start (enable Pages with source "GitHub Actions" in the repository settings); Cloudflare when server functions are needed | Setting needed now |
-| 4 | Telegram bot | Create one in BotFather and share the username | Milestone 4 |
+| 3 | Hosting | Decided: Vercel. The project is linked to this repository, so every push to `main` deploys (README, Hosting); to deploy otherwise, connect the repository in Vercel or give a token. GitHub Pages is no longer used | Done |
+| 4 | Telegram bot | Create one in BotFather, then set `VITE_TELEGRAM_APP` in the Vercel project (README, Telegram) | When Telegram is wanted |
 | 5 | API key for floor plan reading | An Anthropic API key held as a server secret | Milestone 5 |
-| 6 | Five real users | A BTO Telegram group you are in, or friends house-hunting, and one or two agents | After milestone 2 |
+| 6 | Five real users | A BTO Telegram group you are in, or friends house-hunting, and one or two agents | Now |
+| 7 | Per-flat link previews | Done: a Vercel function draws each flat's card from its block's footprint | Done |
+| 8 | The aerial photograph under the block | SLA's go-ahead to show OneMap's aerial imagery; until then Blk shows the drawn street map only | Before it is offered |
+| 9 | HDB's floor plans | HDB's licence, or a data-sharing arrangement, to show a flat's own plan; until then Blk draws typical layouts of its own | The conversation with HDB |
+| 10 | A real-phone test | One pass on a mid-range Android phone and an iPhone, on mobile data | Before the public post |

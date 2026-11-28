@@ -263,7 +263,7 @@
     margin: 0;
     padding-top: 18px;
     border-top: 0.5px solid var(--line);
-    font: 600 22px/1.05 var(--font-mark);
+    font: var(--sheet-part);
     letter-spacing: 0.02em;
     text-transform: uppercase;
   }
@@ -276,8 +276,8 @@
   }
   h4 {
     margin: 0 0 6px;
-    font: 600 14px/1.1 var(--font-mark);
-    letter-spacing: 0.06em;
+    font: var(--sheet-label);
+    letter-spacing: var(--sheet-label-track);
     text-transform: uppercase;
     color: var(--ink-2);
   }
@@ -397,8 +397,8 @@
     margin: 0;
   }
   .type dt {
-    font: 500 10px/1 var(--font-mono);
-    letter-spacing: 0.08em;
+    font: var(--sheet-label);
+    letter-spacing: var(--sheet-label-track);
     text-transform: uppercase;
     color: var(--ink-2);
   }

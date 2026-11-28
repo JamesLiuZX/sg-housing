@@ -4,7 +4,7 @@ import { briefOf, type Brief } from './sg/outlook';
 import type { DaySun } from './sg/shade';
 import { faceOf, readParams, writeParams, type LinkParams } from './ui/params';
 import { ok } from './ui/place';
-import { leaseKnown, leaseOf, thisMonth, type Lease, type LeaseKnown, type YearMonth } from './ui/sales';
+import { leaseKnown, leaseOf, thisMonth, typeSales, type Lease, type LeaseKnown, type YearMonth } from './ui/sales';
 import type { Arrival, Session } from './ui/session.svelte';
 
 /**
@@ -118,9 +118,48 @@ function storage(): StorageLike | null {
   }
 }
 
+const isText = (v: unknown): v is string => typeof v === 'string';
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+/** Missing, null, or a value of this shape: fields added after the first version are missing in older records. */
+const maybe = (v: unknown, ok: (v: unknown) => boolean): boolean => v === undefined || v === null || ok(v);
+
+function isPlace(v: unknown): v is SavedPlace {
+  const p = v as Partial<SavedPlace>;
+  return typeof v === 'object' && v !== null && isText(p.postal) && isText(p.blk) && isText(p.road) && isNum(p.lat) && isNum(p.lng);
+}
+
+/**
+ * A record read back from the store, checked down to every field the list and
+ * the poster read, so one damaged or hand-edited record is dropped instead of
+ * breaking the page that shows it.
+ */
 function isSaved(x: unknown): x is Saved {
-  const s = x as Partial<Saved> | null;
-  return !!s && typeof s.key === 'string' && typeof s.savedAt === 'number' && typeof s.flatType === 'string' && typeof s.area === 'number' && !!s.facing;
+  if (typeof x !== 'object' || x === null) return false;
+  const s = x as Partial<Saved>;
+  const sun = s.sun as Partial<AfternoonSun> | null | undefined;
+  const sale = s.lastSale as Partial<SavedSale> | null | undefined;
+  const lease = s.lease as Partial<LeaseKnown> | null | undefined;
+  const view = s.view as Partial<Brief> | null | undefined;
+  return (
+    isText(s.key) &&
+    isNum(s.savedAt) &&
+    isText(s.flatType) &&
+    isNum(s.area) &&
+    typeof s.facing === 'object' &&
+    s.facing !== null &&
+    isNum(s.facing.deg) &&
+    isText(s.facing.point) &&
+    maybe(s.place, isPlace) &&
+    maybe(s.storey, isNum) &&
+    maybe(s.asking, isNum) &&
+    maybe(s.leaseStart, isNum) &&
+    maybe(s.completed, isNum) &&
+    maybe(s.model, isText) &&
+    maybe(sun, () => Array.isArray(sun!.months) && sun!.months.every(isNum) && isNum(sun!.most) && isNum(sun!.month)) &&
+    maybe(sale, () => isNum(sale!.price) && isText(sale!.month) && isText(sale!.storeys)) &&
+    maybe(lease, () => isNum(lease!.start) && maybe(lease!.end, isText)) &&
+    maybe(view, () => isText(view!.line))
+  );
 }
 
 /** What the store holds, read back; anything unreadable or of another version is nothing. */
@@ -199,8 +238,8 @@ export function savedOf(session: Session, { now = Date.now(), sun = true, before
   const resales = ok(session.place?.resales);
   const facts = ok(session.place?.facts);
   const type = session.option?.flatType ?? session.template.flatType;
-  const sales = resales?.recent.filter((s) => s.flatType === type) ?? [];
-  const last = sales[0];
+  // Every sale since January 2017, as the Sales sheet reads them: the type's last sale may be older than the block's newest 30.
+  const last = typeSales(resales, type)[0];
   const living = session.plan.rooms.find((r) => /living/i.test(r.name))?.id ?? null;
   return {
     key,
