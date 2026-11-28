@@ -130,7 +130,7 @@
 
 <div class="hud">
   <div class="corner" data-avoid>
-    <button class="out glass" onclick={onexit} in:fly={{ y: -10, duration: ms(420), delay: ms(600) }} out:fade={{ duration: ms(160) }}>
+    <button class="out glass" data-focus onclick={onexit} in:fly={{ y: -10, duration: ms(420), delay: ms(600) }} out:fade={{ duration: ms(160) }}>
       <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
         <path d="M9 2.4 15 5.7v6.6L9 15.6l-6-3.3V5.7L9 2.4Z" />
         <path d="M3 5.7 9 9l6-3.3M9 9v6.6" />

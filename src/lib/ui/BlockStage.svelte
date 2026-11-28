@@ -107,7 +107,7 @@
       {#if big}<span>Search</span>{/if}
     </button>
     <div class="name">
-      <h1 class="blk" aria-label="Block {hit?.blk}">Blk {hit?.blk}</h1>
+      <h1 class="blk" tabindex="-1" data-focus aria-label="Block {hit?.blk}">Blk {hit?.blk}</h1>
       <p class="road">{hit ? roadName(hit.road) : ''}</p>
       {#if facts.length}
         <!-- Separated for the eye by a dot, for a screen reader by a comma, so "completed 2017, 208 flats" is not heard as one number. -->
@@ -185,7 +185,6 @@
   {#if viewer && frames}
     <div class="around"><NearbyPins {viewer} {session} {frames} {top} bottom={bottom + 10 + groundH} left={wide ? left : 0} /></div>
   {/if}
-  {@render ground()}
   {#if wide}
     <section class="panel" bind:this={panel} bind:clientWidth={panelW} data-avoid>
       {@render who(true)}
@@ -221,6 +220,8 @@
       </div>
     </div>
   {/if}
+  <!-- After the block's name and its controls, so a keyboard meets those first; it stands on its own corner of the ground. -->
+  {@render ground()}
 </div>
 
 <style>

@@ -56,10 +56,11 @@
       <span class="word">{backWords}</span>
     </button>
   {/if}
+  <!-- The flat's heading, where focus lands on arriving in it. -->
   {#if hit}
-    <span class="mark" aria-label="Block {hit.blk}">Blk {hit.blk}</span>
+    <h1 class="mark" tabindex="-1" data-focus aria-label="Block {hit.blk}, storey {session.storey}">Blk {hit.blk}</h1>
   {:else}
-    <span class="mark">BLK</span>
+    <h1 class="mark" tabindex="-1" data-focus aria-label="A typical flat">BLK</h1>
   {/if}
   <span class="rule" aria-hidden="true"></span>
   <p class="what">
@@ -149,6 +150,7 @@
   }
   .mark {
     grid-area: mark;
+    margin: 0;
     font: 700 30px/0.8 var(--font-mark);
     letter-spacing: 0.005em;
     text-transform: uppercase;

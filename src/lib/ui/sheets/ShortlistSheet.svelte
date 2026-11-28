@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { flip } from 'svelte/animate';
   import { fade, slide } from 'svelte/transition';
   import { readPrice } from '../../arrive/paste';
@@ -130,9 +131,14 @@
     draft = s.asking ? s.asking.toLocaleString('en-SG') : '';
     wrong = false;
   }
+  /** After the price is set or left by keyboard, focus goes back to the price's button, which takes the field's place. */
+  function back(key: string | null): void {
+    if (key) void tick().then(() => document.querySelector<HTMLElement>(`[data-price="${CSS.escape(key)}"]`)?.focus());
+  }
   function priced(e?: KeyboardEvent): void {
     if (e && e.key === 'Escape') {
       e.stopPropagation();
+      back(pricing);
       pricing = null;
       return;
     }
@@ -149,6 +155,7 @@
     }
     shortlist.setAsking(key, n);
     pricing = null;
+    if (e) back(key);
   }
   function focus(node: HTMLInputElement): void {
     node.focus();
@@ -227,7 +234,7 @@
                   placeholder="828,000"
                 />
               {:else}
-                <button class="price" onclick={() => price(s)} aria-label="Asking price for {name(s)}: {s.asking ? money(s.asking) : 'not given'}. Change">
+                <button class="price" data-price={s.key} onclick={() => price(s)} aria-label="Asking price for {name(s)}: {s.asking ? money(s.asking) : 'not given'}. Change">
                   {#if s.asking}<span class="num">{money(s.asking)}</span>{:else}<span class="none">Add</span>{/if}
                 </button>
               {/if}

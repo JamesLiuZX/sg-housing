@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { tick, type Snippet } from 'svelte';
   import { demoHit, type Address, type AddressHit } from '../data';
   import { hitOf } from '../data/addresses';
   import { askingWords, flatWords, readFlat, readPrice, readStorey, type ListedFlat, type Listing, type Place, type Storey } from '../arrive/paste';
@@ -129,13 +129,21 @@
   }
 
   function key(e: KeyboardEvent): void {
+    const was = editing;
     if (e.key === 'Enter') {
       e.preventDefault();
       wrong = !commit();
+      if (!wrong) back(was);
     } else if (e.key === 'Escape') {
       e.stopPropagation();
       editing = null;
+      back(was);
     }
+  }
+
+  /** After an edit by keyboard, focus goes back to the fact's button, which takes the field's place. */
+  function back(k: Key | null): void {
+    if (k) void tick().then(() => document.querySelector<HTMLElement>(`[data-fact="${k}"]`)?.focus());
   }
 
   /** Leaving a field keeps what reads and lets go of what does not. */
@@ -202,7 +210,7 @@
             />
             <span class="hint" id="hint-{r.key}">{wrong ? `Blk could not read that. ${r.hint}.` : r.hint}</span>
           {:else}
-            <button class="value" onclick={() => edit(r.key, r.draft)} aria-label="{r.label}: {r.value ?? 'not given'}. Change">
+            <button class="value" data-fact={r.key} onclick={() => edit(r.key, r.draft)} aria-label="{r.label}: {r.value ?? 'not given'}. Change">
               <span class:num={r.figure && !!r.value} class:none={!r.value}>{r.value ?? 'Add'}</span>
               <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 11.5 3 9l6.2-6.2a1.2 1.2 0 0 1 1.7 0l.3.3a1.2 1.2 0 0 1 0 1.7L5 11l-2.5.5Z" /></svg>
             </button>

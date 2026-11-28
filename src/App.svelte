@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { fade } from 'svelte/transition';
   import { DEMO_POSTAL, isDemoHit, lookupBlock, lookupDemo, lookupNeighbourHeights, searchAddress, type AddressHit, type BlockLookup } from './lib/data';
   import { Viewer, type Hooks, type Lens } from './lib/engine/Viewer';
@@ -94,6 +94,17 @@
     }
     return false;
   }
+  // Focus follows the stage. When the control that had it went with the stage it was on, it goes to the new stage's
+  // heading (or, walking, the way back out), so a keyboard and a screen reader start from the top of what is there.
+  $effect(() => {
+    const stage = session.stage;
+    if (stage !== 'landing' && stage !== 'block' && stage !== 'explore' && stage !== 'walk') return;
+    void tick().then(() => {
+      const a = document.activeElement;
+      if (a && a !== document.body && a.isConnected) return;
+      document.querySelector<HTMLElement>('.layer [data-focus]')?.focus({ preventScroll: true });
+    });
+  });
   // The flat on screen is the one the poster offers to go back to; a saved flat's facts stay current.
   $effect(() => shortlist.seen(session));
 
@@ -557,12 +568,6 @@
     {#if viewer && (session.stage === 'landing' || session.stage === 'opening')}
       <PlanMarks {viewer} {frames} bearing={session.bearing} leaving={session.stage === 'opening'} />
     {/if}
-    {#if viewer && session.stage === 'explore'}
-      <RoomLabels {viewer} {session} {frames} onpick={walkInto} />
-      {#if session.lens === 'rules' && session.wall}
-        <WallPin {viewer} {frames} wall={session.wall} down={session.removed.includes(session.wall.id)} />
-      {/if}
-    {/if}
   {/key}
 
   <div class="layer">
@@ -631,6 +636,17 @@
     <!-- Everything that opens in the sheet: sharing, sales, nearby, the year's sun, a rule in full, the shortlist. -->
     <Sheets {session} {viewer} />
   </div>
+
+  <!-- The rooms' names on the model come after the bar and the dock, so a keyboard meets the flat's heading and its way back
+       first. They keep clear of both on screen (data-avoid), and the sheet stands above them. -->
+  {#key `${generation}:${session.plan.id}`}
+    {#if viewer && session.stage === 'explore'}
+      <RoomLabels {viewer} {session} {frames} onpick={walkInto} />
+      {#if session.lens === 'rules' && session.wall}
+        <WallPin {viewer} {frames} wall={session.wall} down={session.removed.includes(session.wall.id)} />
+      {/if}
+    {/if}
+  {/key}
 </div>
 
 <style>

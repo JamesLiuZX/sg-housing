@@ -242,6 +242,18 @@ function sunColour(altitude: number, out: THREE.Color): THREE.Color {
   return out.copy(col(c0)).lerp(col(c1), clamp((a - a0) / (a1 - a0), 0, 1));
 }
 
+/** Lets go of the geometry, materials and material maps of everything under `root`. */
+function disposeTree(root: THREE.Object3D): void {
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    m.geometry?.dispose();
+    for (const mat of ([] as (THREE.Material | undefined)[]).concat(m.material)) {
+      (mat as (THREE.Material & { map?: THREE.Texture | null }) | undefined)?.map?.dispose();
+      mat?.dispose();
+    }
+  });
+}
+
 function glowTexture(): THREE.Texture {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
@@ -2988,15 +3000,7 @@ export class Viewer {
 
   /** Marks a wall as chosen and tells the interface. */
   select(wall: Wall | null): void {
-    if (this.highlight) {
-      this.scene.remove(this.highlight.group);
-      this.highlight.group.traverse((o) => {
-        const m = o as THREE.Mesh;
-        m.geometry?.dispose();
-        (m.material as THREE.Material | undefined)?.dispose();
-      });
-      this.highlight = null;
-    }
+    this.dropHighlight();
     if (wall) {
       const f = frameOf(wall);
       const wh = (wall.h ?? this.plan.height) / 1000;
@@ -3016,6 +3020,15 @@ export class Viewer {
     this.u.uSel.value = this.highlight ? this.highlight.wall : -1;
     this.dirty = true;
     this.hooks.wall?.(wall);
+  }
+
+  /** Takes the chosen wall's marking off and lets it go. */
+  private dropHighlight(): void {
+    const hl = this.highlight;
+    if (!hl) return;
+    this.scene.remove(hl.group);
+    disposeTree(hl.group);
+    this.highlight = null;
   }
 
   private fitHighlight(): void {
