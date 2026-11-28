@@ -109,6 +109,30 @@ export function arcTrail(run: ArcPoint[], minutes: number, knob: { x: number; y:
   return line(done);
 }
 
+/** A stretch of the day on the chart: direct sun in the flat, or sun a building keeps out. */
+export interface Stretch {
+  x0: number;
+  x1: number;
+  kind: 'sun' | 'shade';
+}
+
+/**
+ * The day strip: the minutes with direct sun in some room, and those when a
+ * building round the flat keeps it out of every room it would reach
+ * (sg/shade.ts DaySun.sun and .shade), as x ranges clipped to the chart.
+ */
+export function dayStretches(sun: readonly [number, number][], shade: readonly { from: number; to: number }[], s: ArcScale): Stretch[] {
+  const out: Stretch[] = [];
+  const add = (from: number, to: number, kind: Stretch['kind']) => {
+    const a = Math.max(T0, from);
+    const b = Math.min(T1, to);
+    if (b > a) out.push({ x0: s.x(a), x1: s.x(b), kind });
+  };
+  for (const [a, b] of sun) add(a, b, 'sun');
+  for (const r of shade) add(r.from, r.to, 'shade');
+  return out.sort((p, q) => p.x0 - q.x0);
+}
+
 export interface HourTick {
   x: number;
   /** Shown under the tick on every third hour. */

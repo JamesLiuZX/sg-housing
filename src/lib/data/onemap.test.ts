@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cacheClear, setCacheStorage } from './cache';
 import { blocked, json, mockFetch } from './fetch.fixture';
-import { addressOfPostal, cleanQuery, configureOneMap, parseSearch, searchAddress } from './onemap';
+import { cleanQuery, configureOneMap, oneMapConfigured, parseSearch, searchOneMap } from './onemap';
 
 const NOTICE = 'Authentication token missing. Please create an account and generate or renew your API Token.';
 
@@ -111,16 +111,26 @@ describe('parseSearch', () => {
   });
 });
 
-describe('searchAddress', () => {
+describe('searchOneMap, the optional extra', () => {
+  it('is off until a token or a proxy is configured', () => {
+    expect(oneMapConfigured()).toBe(false);
+    configureOneMap({ token: 'tok' });
+    expect(oneMapConfigured()).toBe(true);
+    configureOneMap({ baseUrl: 'https://proxy.example' });
+    expect(oneMapConfigured()).toBe(true);
+    configureOneMap({});
+    expect(oneMapConfigured()).toBe(false);
+  });
+
   it('sends nothing when there is nothing to search', async () => {
     const calls = mockFetch(() => json(CLEMENTI));
-    expect(await searchAddress('  #12-34 ')).toEqual({ status: 'empty' });
+    expect(await searchOneMap('  #12-34 ')).toEqual({ status: 'empty' });
     expect(calls).toHaveLength(0);
   });
 
   it('sends only the cleaned query, and finds the block', async () => {
     const calls = mockFetch(() => json(CLEMENTI));
-    const r = await searchAddress('blk 440a clementi avenue 3 #08-123');
+    const r = await searchOneMap('blk 440a clementi avenue 3 #08-123');
     expect(r.status).toBe('ok');
     expect(calls[0].url.searchParams.get('searchVal')).toBe('440A CLEMENTI AVENUE 3');
     expect(calls[0].url.origin).toBe('https://www.onemap.gov.sg');
@@ -128,110 +138,51 @@ describe('searchAddress', () => {
 
   it('remembers answers for the visit', async () => {
     const calls = mockFetch(() => json(CLEMENTI));
-    await searchAddress('440A Clementi Ave 3');
-    await searchAddress('440a clementi ave 3');
+    await searchOneMap('440A Clementi Ave 3');
+    await searchOneMap('440a clementi ave 3');
     expect(calls).toHaveLength(1);
   });
 
   it('says "not found" for a typo while OneMap still answers without a token', async () => {
     const calls = mockFetch((url) => json(url.searchParams.get('searchVal') === '200640' ? CLEMENTI : NOTHING));
-    expect(await searchAddress('xqzzv')).toEqual({ status: 'not-found' });
+    expect(await searchOneMap('xqzzv')).toEqual({ status: 'not-found' });
     // One probe, then remembered.
-    expect(await searchAddress('xqzzw')).toEqual({ status: 'not-found' });
+    expect(await searchOneMap('xqzzw')).toEqual({ status: 'not-found' });
     expect(calls.filter((c) => c.url.searchParams.get('searchVal') === '200640')).toHaveLength(1);
+  });
+
+  it('reads the 401 OneMap has given every tokenless search since 28 Nov 2026 as "unavailable: auth"', async () => {
+    mockFetch(() => json({ message: 'Unauthorized' }, 401));
+    expect(await searchOneMap('121440')).toMatchObject({ status: 'unavailable', service: 'onemap', reason: 'auth' });
   });
 
   it('says "unavailable: auth" once OneMap stops answering without a token', async () => {
     mockFetch(() => json(NOTHING));
-    expect(await searchAddress('440A Clementi Ave 3')).toMatchObject({ status: 'unavailable', service: 'onemap', reason: 'auth' });
+    expect(await searchOneMap('440A Clementi Ave 3')).toMatchObject({ status: 'unavailable', service: 'onemap', reason: 'auth' });
   });
 
   it('sends a configured token, or goes through a proxy', async () => {
     const calls = mockFetch(() => json(CLEMENTI));
     configureOneMap({ token: async () => 'tok-123' });
-    await searchAddress('440A Clementi Ave 3');
+    await searchOneMap('440A Clementi Ave 3');
     expect(new Headers(calls[0].init?.headers).get('authorization')).toBe('tok-123');
     configureOneMap({ baseUrl: 'https://proxy.example' });
     cacheClear();
-    await searchAddress('440A Clementi Ave 3');
+    await searchOneMap('440A Clementi Ave 3');
     expect(calls[1].url.origin).toBe('https://proxy.example');
     expect(new Headers(calls[1].init?.headers).has('authorization')).toBe(false);
   });
 
   it('fails soft when the network is blocked, as in the single-file preview', async () => {
     mockFetch(blocked);
-    expect(await searchAddress('440A Clementi Ave 3')).toMatchObject({ status: 'unavailable', service: 'onemap', reason: 'network' });
+    expect(await searchOneMap('440A Clementi Ave 3')).toMatchObject({ status: 'unavailable', service: 'onemap', reason: 'network' });
   });
 
   it('stops when a newer keystroke aborts it', async () => {
     mockFetch(() => new Promise<Response>(() => {}));
     const ctl = new AbortController();
-    const pending = searchAddress('440A Clementi', { signal: ctl.signal });
+    const pending = searchOneMap('440A Clementi', { signal: ctl.signal });
     ctl.abort();
     expect(await pending).toEqual({ status: 'aborted' });
-  });
-});
-
-/** OneMap's answer for postal code 122440 on 18 Nov 2026: 440A's neighbour 440B. */
-const TOWER = {
-  found: 1,
-  totalNumPages: 1,
-  pageNum: 1,
-  results: [
-    {
-      SEARCHVAL: 'CLEMENTI CASCADIA',
-      BLK_NO: '440B',
-      ROAD_NAME: 'CLEMENTI AVENUE 3',
-      BUILDING: 'CLEMENTI CASCADIA',
-      ADDRESS: '440B CLEMENTI AVENUE 3 CLEMENTI CASCADIA SINGAPORE 122440',
-      POSTAL: '122440',
-      X: '20237.25342737418',
-      Y: '33168.68757573515',
-      LATITUDE: '1.316239365382066',
-      LONGITUDE: '103.7635663758005'
-    }
-  ]
-};
-
-describe('addressOfPostal', () => {
-  it('finds the block at a postal code, with its road in full', async () => {
-    const calls = mockFetch(() => json(TOWER));
-    expect(await addressOfPostal('122440')).toMatchObject({ status: 'ok', data: { blk: '440B', road: 'CLEMENTI AVENUE 3', postal: '122440' } });
-    expect(calls[0].url.searchParams.get('searchVal')).toBe('122440');
-  });
-
-  it('says "not found" where OneMap has no block, and sends nothing for what is not a postal code', async () => {
-    const calls = mockFetch(() => json(ROAD_ONLY));
-    expect(await addressOfPostal('129999')).toEqual({ status: 'not-found' });
-    expect(await addressOfPostal('Clementi')).toEqual({ status: 'not-found' });
-    expect(calls).toHaveLength(1);
-  });
-
-  it("shares the answers a person's own search already has", async () => {
-    const calls = mockFetch(() => json(TOWER));
-    await searchAddress('122440');
-    expect(await addressOfPostal('122440')).toMatchObject({ status: 'ok' });
-    expect(calls).toHaveLength(1);
-  });
-
-  it('fails soft when the network is blocked', async () => {
-    mockFetch(blocked);
-    expect(await addressOfPostal('122440')).toMatchObject({ status: 'unavailable', service: 'onemap', reason: 'network' });
-  });
-
-  it('keeps half a second between requests, in the order they were asked', async () => {
-    vi.useFakeTimers();
-    const asked: [string | null, number][] = [];
-    mockFetch((url) => {
-      const postal = url.searchParams.get('searchVal');
-      asked.push([postal, Date.now()]);
-      return json({ ...TOWER, results: [{ ...TOWER.results[0], POSTAL: postal }] });
-    });
-    const answers = ['120001', '120002', '120003'].map((p) => addressOfPostal(p));
-    await vi.advanceTimersByTimeAsync(3000);
-    expect(await Promise.all(answers)).toMatchObject([{ status: 'ok' }, { status: 'ok' }, { status: 'ok' }]);
-    expect(asked.map(([p]) => p)).toEqual(['120001', '120002', '120003']);
-    expect(asked[1][1] - asked[0][1]).toBeGreaterThanOrEqual(500);
-    expect(asked[2][1] - asked[1][1]).toBeGreaterThanOrEqual(500);
   });
 });

@@ -42,7 +42,8 @@ export function configureBlocks(options: { baseUrl?: string | null }): void {
   manifestRequest = null;
 }
 
-function indexUrl(file: string): string {
+/** Where a file of the index is served: the sector files, the manifest and the address list. */
+export function indexUrl(file: string): string {
   return `${base ?? `${import.meta.env.BASE_URL}blocks/`}${file}`;
 }
 

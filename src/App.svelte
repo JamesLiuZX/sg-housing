@@ -179,6 +179,8 @@
 
   // ── Mirror the session into the engine. Each effect reads only what it forwards. ──
   $effect(() => viewer?.setSun(session.sun));
+  // The windows a neighbouring block keeps the sun off this minute: no sun patch through them (sg/shade.ts).
+  $effect(() => viewer?.setShade(session.shutKey ? session.shutKey.split(',') : []));
   $effect(() => viewer?.setDayPath(session.path));
   $effect(() => viewer?.setBearing(session.bearing));
   $effect(() => viewer?.setFurnished(session.furnished));
@@ -305,7 +307,7 @@
     finding = null;
     trouble =
       found.status === 'unavailable'
-        ? `The link names postal code ${postal}, and OneMap did not answer, so the block cannot be found.`
+        ? `The link names postal code ${postal}, and the list of HDB blocks did not load, so the block cannot be found.`
         : `The link names postal code ${postal}, and there is no HDB block there.`;
   }
 

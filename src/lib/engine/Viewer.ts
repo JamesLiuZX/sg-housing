@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { facadeFacing } from '../data/facades';
 import type { Facade } from '../data/types';
 import { mainFacade } from '../plan/facing';
-import { frameOf } from '../plan/geometry';
+import { frameOf, pointInPoly } from '../plan/geometry';
 import type { Plan, Wall } from '../plan/types';
 import type { PathPoint, Sun } from '../sg/solar';
 import { Settle, type Quality, type SampleLights } from './accumulate';
@@ -283,6 +283,17 @@ export class Viewer {
   private scrub: IntroPlan | null = null;
   /** Sun direction the light field's bounce was last spread for. */
   private bounceDir = new THREE.Vector3(0, -1, 0);
+  /**
+   * Shade from the blocks round the flat, window by window (setShade). The
+   * site never casts into the flat's own shadow map, which would close every
+   * window, so a window a neighbour shades gets a shutter instead: a pane just
+   * inside the glass that draws nothing and only the sun's shadow camera sees.
+   * Its outward normal (x, z) and glass area weigh the bounce it takes away.
+   */
+  private shutters: { id: string; mesh: THREE.Mesh; area: number; nx: number; nz: number }[] = [];
+  private shut = new Set<string>();
+  private shutGeo = new THREE.PlaneGeometry(1, 1);
+  private shutMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide });
   /** The haze the far blocks fade into: the page behind the block on the stage, the horizon seen from inside. */
   private fogColour = new THREE.Color();
   private glowColour = new THREE.Color();
@@ -514,6 +525,47 @@ export class Viewer {
       if (b.max.y - b.min.y < 0.02 && b.min.y > H * 0.5) mesh.layers.set(CEILING_LAYER);
     }
     this.settle.adopt(this.built.root);
+    this.fitShutters();
+  }
+
+  /**
+   * A shutter for each window of the flat just built, shut where setShade
+   * said. Each is the opening and 15 cm round it, 15 mm inside the room's
+   * face of the wall, so the shadow it throws lands only indoors and the
+   * outside of the flat never shows it. It sits on the ceiling's layer, which
+   * the sun's shadow camera sees and the studio dome does not, so it takes a
+   * window's direct sun and never its daylight; drawing neither colour nor
+   * depth, it is never seen. The flat's root carries it, so it goes with the flat.
+   */
+  private fitShutters(): void {
+    const plan = this.built.plan;
+    this.shutters = [];
+    for (const o of plan.openings) {
+      const wall = plan.walls.find((w) => w.id === o.wall);
+      const room = plan.rooms.find((r) => r.id === o.room);
+      if (o.type !== 'window' || !wall || !room) continue;
+      const f = frameOf(wall);
+      const mid = o.at + o.w / 2;
+      const px = wall.a[0] + f.dx * mid;
+      const py = wall.a[1] + f.dy * mid;
+      // Outward is the side of the wall away from the room, as windowAspects (sg/solar.ts) has it.
+      const inward = pointInPoly(px + f.nx * 400, py + f.ny * 400, room.poly) ? 1 : -1;
+      const nx = -f.nx * inward;
+      const nz = -f.ny * inward;
+      const back = wall.t / 2 + 15;
+      const [x, z] = this.built.toWorld(px - nx * back, py - nz * back);
+      const sill = (o.sill ?? 0) / 1000;
+      const head = (o.head ?? plan.height) / 1000;
+      const mesh = new THREE.Mesh(this.shutGeo, this.shutMat);
+      mesh.position.set(x, (sill + head) / 2, z);
+      mesh.rotation.y = Math.atan2(nx, nz);
+      mesh.scale.set(o.w / 1000 + 0.3, head - sill + 0.3, 1);
+      mesh.castShadow = true;
+      mesh.layers.set(CEILING_LAYER);
+      mesh.visible = this.shut.has(o.id);
+      this.built.root.add(mesh);
+      this.shutters.push({ id: o.id, mesh, area: (o.w / 1000) * (head - sill), nx, nz });
+    }
   }
 
   /** Radius of the compass ring for a flat: clear of its corners. */
@@ -1168,6 +1220,32 @@ export class Viewer {
     this.applyLight();
   }
 
+  /**
+   * The windows whose direct sun a building round the flat keeps out, by
+   * opening id, as sg/shade.ts works them out for this moment: no sun patch
+   * is drawn through them, and the sun bounced round the rooms drops by the
+   * share of the sun they take. An empty list opens every window.
+   */
+  setShade(ids: readonly string[]): void {
+    const next = new Set(ids);
+    if (next.size === this.shut.size && ids.every((id) => this.shut.has(id))) return;
+    this.shut = next;
+    for (const s of this.shutters) s.mesh.visible = next.has(s.id);
+    this.applyLight();
+  }
+
+  /** The share of the sun facing the flat's windows that the open ones let in, for a direction that points at the sun. */
+  private openShare(dir: THREE.Vector3): number {
+    let all = 0;
+    let open = 0;
+    for (const s of this.shutters) {
+      const k = s.area * Math.max(0, s.nx * dir.x + s.nz * dir.z);
+      all += k;
+      if (!s.mesh.visible) open += k;
+    }
+    return all > 0 ? open / all : 1;
+  }
+
   setBearing(deg: number): void {
     this.bearing = deg;
     this.compass.rotation.y = deg * DEG;
@@ -1265,7 +1343,8 @@ export class Viewer {
       this.litDirty = true;
       if (this.sunSteer) this.sunChase = true;
     }
-    this.u.uBounce.value.copy(this.sunLight.color).multiplyScalar(this.sunLight.intensity / BOUNCE_SCALE);
+    // What comes in at shuttered windows does not bounce round the rooms either (setShade).
+    this.u.uBounce.value.copy(this.sunLight.color).multiplyScalar((this.sunLight.intensity / BOUNCE_SCALE) * this.openShare(dir));
     this.u.uDay.value = day;
 
     // The model's shadow on the table: always a soft contact line, plus a quiet cast shadow
@@ -3051,6 +3130,8 @@ export class Viewer {
     this.dropSite();
     this.setUnit(null);
     this.built.dispose();
+    this.shutGeo.dispose();
+    this.shutMat.dispose();
     this.outdoors.dispose();
     this.settle.dispose();
     this.mirror.dispose();

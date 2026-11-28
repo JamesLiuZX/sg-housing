@@ -1,20 +1,25 @@
 /**
- * Address search through OneMap, the Singapore Land Authority's map service.
- * Only the cleaned address query leaves the device.
+ * Address search through OneMap, the Singapore Land Authority's map service:
+ * an optional extra, off unless `configureOneMap` is given a token or a proxy.
+ * Blk finds blocks on the device (search.ts) and is complete without it.
  *
- * OneMap answers search without a token today, with a notice asking for one
- * on every answer, and its documentation shows the tokenless answer becoming
- * empty. An empty answer with that notice is therefore ambiguous: no such
- * place, or OneMap refusing. One probe settles it (OneMap's own documented
- * example query, cached for the visit), so a typo reads as "not found" today
- * and a refusal will read as "unavailable" when it comes. Tokens last three
- * days, so the likely future is a small proxy that holds one;
- * `configureOneMap` takes either, and callers of `searchAddress` do not change.
+ * Since 28 November 2026 OneMap's search answers 401 to every request without
+ * a token, and a token is personal and lasts three days, so a static site
+ * cannot hold one. A small proxy that holds a token could be configured here
+ * (`baseUrl`); then a query the address list does not answer is also put to
+ * OneMap, which knows places that are not HDB blocks (condominiums, schools,
+ * MRT stations), so the interface can say what such a place is. Only the
+ * cleaned query is sent.
+ *
+ * OneMap used to answer without a token with a notice asking for one, and an
+ * empty answer with that notice could mean "no such place" or "refused"; one
+ * probe (OneMap's own documented example query, cached for the visit) tells
+ * them apart.
  */
 
 import { cacheGet, cachePut } from './cache';
-import { createLimiter, getJson, unavailable, untilAborted, type Limiter } from './http';
-import type { AddressHit, Result, SearchHits, SearchResult } from './types';
+import { getJson, unavailable, untilAborted } from './http';
+import type { AddressHit, SearchHits, SearchResult } from './types';
 
 export interface OneMapConfig {
   /** Replaces https://www.onemap.gov.sg, e.g. with a proxy that adds the token itself. */
@@ -30,6 +35,11 @@ export function configureOneMap(next: OneMapConfig): void {
   config = { ...next };
   // A new token or proxy may answer differently; ask again.
   probe = null;
+}
+
+/** True once `configureOneMap` has been given a token or a proxy: only then is OneMap asked anything. */
+export function oneMapConfigured(): boolean {
+  return Boolean(config.baseUrl || config.token);
 }
 
 /** Results are kept in memory only: what someone types in passing should not outlive the visit. */
@@ -131,7 +141,7 @@ export function parseSearch(body: unknown, query: string): Parsed {
   }
   if (!hits.length) return { kind: 'bad', detail: 'no usable results' };
   const found = typeof raw.found === 'number' ? raw.found : hits.length;
-  return { kind: 'hits', data: { query, hits, total: Math.max(found, hits.length) } };
+  return { kind: 'hits', data: { query, hits, total: Math.max(found, hits.length), hdb: false } };
 }
 
 async function authHeaders(): Promise<Record<string, string>> {
@@ -168,23 +178,18 @@ function oneMapAnswers(): Promise<boolean | null> {
 }
 
 /**
- * Searches OneMap for an address, postal code or place name.
+ * Searches OneMap for an address, postal code or place name, as configured.
+ * `searchAddress` calls it only when `oneMapConfigured()`.
  *
- * - `ok`: one or more places, best match first.
+ * - `ok`: one or more places, best match first; any kind of place (`hdb` false).
  * - `not-found`: OneMap answered and matched nothing.
  * - `empty`: nothing searchable was typed, so nothing was sent.
  * - `unavailable`: no answer (offline, preview build, OneMap down or asking for a token).
  * - `aborted`: `signal` fired; a newer query has probably replaced this one.
- *
- * Fine to call on every keystroke behind a short debounce: pass the previous
- * call's AbortController signal so stale requests are cancelled.
  */
-export function searchAddress(query: string, options: { signal?: AbortSignal; page?: number } = {}): Promise<SearchResult> {
-  return search(query, options.page ?? 1, options.signal);
-}
-
-/** `searchAddress`, with requests that miss the cache paced by `limiter` when one is given. */
-async function search(query: string, page: number, signal?: AbortSignal, limiter?: Limiter): Promise<SearchResult> {
+export async function searchOneMap(query: string, options: { signal?: AbortSignal; page?: number } = {}): Promise<SearchResult> {
+  const { signal } = options;
+  const page = options.page ?? 1;
   const q = cleanQuery(query);
   if (!q) return { status: 'empty' };
   if (signal?.aborted) return { status: 'aborted' };
@@ -193,7 +198,7 @@ async function search(query: string, page: number, signal?: AbortSignal, limiter
   const cached = cacheGet<SearchHits | null>(key);
   if (cached) return cached.data ? { status: 'ok', data: cached.data, fetchedAt: cached.fetchedAt } : { status: 'not-found' };
 
-  const r = await getJson(searchUrl(q, page), { service: 'onemap', signal, headers: await authHeaders(), retries: 1, limiter });
+  const r = await getJson(searchUrl(q, page), { service: 'onemap', signal, headers: await authHeaders(), retries: 1 });
   if (!r.ok) return r.result;
   const parsed = parseSearch(r.body, q);
   switch (parsed.kind) {
@@ -215,29 +220,4 @@ async function search(query: string, page: number, signal?: AbortSignal, limiter
       return answers === false ? unavailable('onemap', 'auth', parsed.message) : unavailable('onemap', 'network', 'could not check whether OneMap is answering');
     }
   }
-}
-
-/**
- * OneMap answers "429 Too Many Requests" to searches closer together than
- * about a quarter of a second (seen November 2026). Work nobody is waiting
- * for goes at half that pace, leaving room for what a person types.
- */
-const background: Limiter = createLimiter(1, 500);
-
-/**
- * The block at a postal code as OneMap names it: its number, its road in
- * full and its position. For lookups nobody is waiting on, such as the
- * streets of a block's neighbours, so requests are paced as above; answers
- * share `searchAddress`'s cache.
- *
- * - `ok`: the block at that postal code.
- * - `not-found`: OneMap has no block there (a road, a landmark, a typo).
- * - `unavailable` and `aborted` as for `searchAddress`.
- */
-export async function addressOfPostal(postal: string, options: { signal?: AbortSignal } = {}): Promise<Result<AddressHit>> {
-  if (!/^\d{6}$/.test(postal)) return { status: 'not-found' };
-  const r = await search(postal, 1, options.signal, background);
-  if (r.status !== 'ok') return r.status === 'empty' ? { status: 'not-found' } : r;
-  const hit = r.data.hits.find((h) => h.postal === postal && h.blk && h.road);
-  return hit ? { status: 'ok', data: hit, fetchedAt: r.fetchedAt } : { status: 'not-found' };
 }

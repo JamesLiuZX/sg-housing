@@ -1,16 +1,20 @@
 /**
- * Checks against the real OneMap and data.gov.sg. Skipped unless BLK_LIVE=1:
+ * Checks against the real data.gov.sg (and one request to OneMap, to see that
+ * its search still refuses requests without a token). Skipped unless BLK_LIVE=1:
  *
  *   BLK_LIVE=1 npx vitest run src/lib/data/live.test.ts
  *
- * About forty requests in all, paced by the data layer's own limiters (OneMap
- * one every half second for neighbours, data.gov.sg four per ten seconds), so
- * it stays well inside both services' public limits. Takes about half a minute.
+ * Addresses come from the address list on the device, as in the app. About
+ * thirty requests in all, paced by the data layer's own limiter (data.gov.sg
+ * four per ten seconds), so it stays well inside its public limits. Takes
+ * about a minute.
  */
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import realAddresses from '../../../public/blocks/addresses.json?raw';
 import realManifest from '../../../public/blocks/manifest.json?raw';
 import realSector12 from '../../../public/blocks/12.json?raw';
+import { addressOfPostal } from './addresses';
 import { configureBlocks, loadBlock } from './blocks';
 import { cacheClear, setCacheStorage } from './cache';
 import { blockFacts, blockHeights, type BlockRef } from './datagov';
@@ -18,8 +22,8 @@ import { lookupDemo, snapshotHeights } from './demo';
 import { facades } from './facades';
 import { lookupBlock } from './lookup';
 import { lookupNeighbourHeights } from './neighbours';
-import { addressOfPostal, searchAddress } from './onemap';
-import { hdbStreet } from './street';
+import { configureOneMap, oneMapConfigured, searchOneMap } from './onemap';
+import { searchAddress } from './search';
 import type { NeighbourHeights } from './types';
 
 const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
@@ -34,23 +38,30 @@ describe.skipIf(!LIVE)('live services', () => {
     const realFetch = globalThis.fetch;
     vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      if (url.startsWith(INDEX)) return Promise.resolve(new Response(url.endsWith('manifest.json') ? realManifest : realSector12));
+      if (url.startsWith(INDEX)) return Promise.resolve(new Response(url.endsWith('manifest.json') ? realManifest : url.endsWith('addresses.json') ? realAddresses : realSector12));
       return realFetch(input, init);
     });
     configureBlocks({ baseUrl: INDEX });
   });
   afterAll(() => vi.unstubAllGlobals());
 
-  it('OneMap finds 440A Clementi Ave 3 however it is typed', { timeout: 30000 }, async () => {
+  it('finds 440A Clementi Ave 3 on the device however it is typed, asking OneMap nothing', { timeout: 30000 }, async () => {
+    expect(oneMapConfigured()).toBe(false);
     for (const q of ['440A Clementi Ave 3', 'blk 440a clementi avenue 3', '121440']) {
       const r = await searchAddress(q);
       expect(r.status, q).toBe('ok');
-      if (r.status === 'ok') expect(r.data.hits[0]).toMatchObject({ postal: '121440', blk: '440A', road: 'CLEMENTI AVENUE 3' });
+      if (r.status === 'ok') expect(r.data.hits[0]).toMatchObject({ postal: '121440', blk: '440A', road: 'CLEMENTI AVE 3' });
     }
+    expect(await searchAddress('xqzzv qqqj')).toEqual({ status: 'not-found' });
   });
 
-  it('OneMap says "not found" for junk, not "unavailable"', { timeout: 30000 }, async () => {
-    expect(await searchAddress('xqzzv qqqj')).toEqual({ status: 'not-found' });
+  it("OneMap's search still refuses a request without a token (as it has since 28 Nov 2026)", { timeout: 30000 }, async () => {
+    configureOneMap({ baseUrl: 'https://www.onemap.gov.sg' });
+    try {
+      expect(await searchOneMap('121440')).toMatchObject({ status: 'unavailable', service: 'onemap', reason: 'auth' });
+    } finally {
+      configureOneMap({});
+    }
   });
 
   it('one hit gives the footprint, the facts and the resale summary', { timeout: 60000 }, async () => {
@@ -72,16 +83,16 @@ describe.skipIf(!LIVE)('live services', () => {
     ["1 St. George's Rd", "ST. GEORGE'S RD"],
     ['11 Upp Boon Keng Rd', 'UPP BOON KENG RD'],
     ['103 Bt Batok Ctrl', 'BT BATOK CTRL']
-  ])('goes from "%s" through OneMap to HDB\'s %s', { timeout: 60000 }, async (typed, hdb) => {
+  ])('goes from "%s" through the address list to HDB\'s %s', { timeout: 60000 }, async (typed, hdb) => {
     const found = await searchAddress(typed);
     if (found.status !== 'ok') throw new Error(found.status);
     const hit = found.data.hits[0];
-    expect(hdbStreet(hit.road)).toBe(hdb);
+    expect(hit.road).toBe(hdb);
     const facts = await blockFacts(hit.blk, hit.road);
     expect(facts).toMatchObject({ status: 'ok', data: { street: hdb } });
   });
 
-  it("the snapshot's neighbour heights are what OneMap and data.gov.sg say today", { timeout: 60000 }, async () => {
+  it("the snapshot's neighbour heights are what data.gov.sg says today, with streets from the address list", { timeout: 60000 }, async () => {
     const { neighbours } = lookupDemo().block.data;
     const refs: BlockRef[] = [];
     for (const n of neighbours) {

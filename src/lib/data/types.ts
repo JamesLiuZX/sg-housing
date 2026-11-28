@@ -144,28 +144,35 @@ export type Result<T> = Found<T> | NotFound | Unavailable | Aborted;
 export interface AddressHit {
   /** Block or house number, e.g. "440A"; empty for a road or a landmark. */
   blk: string;
-  /** Road name in full, as OneMap spells it, e.g. "CLEMENTI AVENUE 3". */
+  /**
+   * The street. From the device's address list, as HDB writes it ("CLEMENTI
+   * AVE 3"), and empty for the few blocks whose street is not known for
+   * certain; from OneMap (only when configured), in full ("CLEMENTI AVENUE 3").
+   */
   road: string;
-  /** Building or estate name, e.g. "CLEMENTI CASCADIA"; empty when there is none. */
+  /** Building or estate name, e.g. "CLEMENTI CASCADIA"; empty when there is none, and always from the address list, which has none. */
   building: string;
   /** Six digits; empty when OneMap has no postal code for the place. */
   postal: string;
+  /** From the address list, the block footprint's centroid, to about a metre. */
   lat: number;
   lng: number;
-  /** OneMap's one-line address, e.g. "440A CLEMENTI AVENUE 3 CLEMENTI CASCADIA SINGAPORE 121440". */
+  /** One line, e.g. "440A CLEMENTI AVE 3 SINGAPORE 121440". */
   address: string;
 }
 
 export interface SearchHits {
-  /** The query as actually sent, after cleaning ("blk 440a clementi ave 3 #12-34" becomes "440A CLEMENTI AVE 3"). */
+  /** The query as it was read ("blk 440a clementi ave 3 #12-34" is read as "440A CLEMENTI AVE 3"). */
   query: string;
-  /** One per address: OneMap's duplicates for the same block (one per building name) are merged. */
+  /** This page's places, best first; OneMap's duplicates for the same block (one per building name) are merged. */
   hits: AddressHit[];
-  /** How many places OneMap matched in all; more than `hits.length` means the query could be more specific. */
+  /** How many places matched in all; more than `hits.length` means the query could be more specific. */
   total: number;
+  /** True when every hit is a block in HDB's list, as the device's answers always are; OneMap's may be any place. */
+  hdb: boolean;
 }
 
-/** `empty`: the query had nothing searchable in it, so nothing was sent. */
+/** `empty`: the query had nothing searchable in it, so nothing was searched. */
 export type SearchResult = Result<SearchHits> | { status: 'empty' };
 
 // ---------------------------------------------------------------------------

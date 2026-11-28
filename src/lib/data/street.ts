@@ -44,7 +44,10 @@ export const HDB_ABBREVIATIONS: Readonly<Record<string, string>> = Object.freeze
  * anything subtler is caught by comparing `streetKey`s instead.
  */
 const VARIANTS: Readonly<Record<string, string>> = Object.freeze({
-  CWEALTH: "C'WEALTH"
+  AV: 'AVE',
+  BKT: 'BT',
+  CWEALTH: "C'WEALTH",
+  LRG: 'LOR'
 });
 
 function words(name: string): string[] {
@@ -86,6 +89,21 @@ export function hdbStreet(name: string): string {
  */
 export function streetKey(name: string): string {
   return hdbStreet(name).replace(/[^A-Z0-9]/g, '');
+}
+
+/**
+ * One word of a street name as a key for matching: HDB's spelling with the
+ * punctuation taken out. "Avenue", "AVE" and "Av" give AVE; "Commonwealth"
+ * and "C'wealth" give CWEALTH; "Saint", "St." and "Street" all give ST, as
+ * they do in HDB's own names (ST. GEORGE'S RD, BISHAN ST 22).
+ */
+export function wordKey(word: string): string {
+  const w = word
+    .normalize('NFKC')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+  const hdb = HDB_ABBREVIATIONS[w] ?? VARIANTS[w] ?? (w === 'SAINT' ? 'ST' : w);
+  return hdb.replace(/[^A-Z0-9]/g, '');
 }
 
 /** "blk 440a", "Block 440 A" and "440A" all become "440A". */

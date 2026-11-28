@@ -4,8 +4,10 @@
 export type Pt = [number, number];
 
 export declare const SHARD_VERSION: number;
+export declare const ADDRESS_VERSION: number;
 export declare const ALPHABET: string;
 export declare const FOOTPRINT_DATASET: string;
+export declare const PROPERTY_DATASET: string;
 
 export interface BuildOptions {
   tolerance: number;
@@ -40,11 +42,24 @@ export interface BuiltShard {
   bbox: [number, number, number, number];
 }
 
+/** A block as the address list needs it: postal code, number, SLA street code and footprint centroid. */
+export interface PackedBlock {
+  postal: string;
+  blk: string;
+  code: string;
+  lat: number;
+  lng: number;
+}
+
+export declare function ringsCentroid(rings: Pt[][], unit: number): Pt;
+
 export declare function buildShards(
   collection: { features?: GeoJsonFeature[] },
   options?: Partial<BuildOptions>
 ): {
   shards: Map<string, BuiltShard>;
+  /** Every block packed, in postal-code order. */
+  blocks: PackedBlock[];
   stats: {
     features: number;
     blocks: number;
@@ -57,3 +72,46 @@ export declare function buildShards(
   };
   options: BuildOptions;
 };
+
+export declare function parseCsv(text: string): Record<string, string>[];
+export declare function codeLetters(street: string): string;
+export declare const JOIN: Readonly<{ least: number; runnerUp: number }>;
+
+export interface JoinLine {
+  code: string;
+  blocks: number;
+  best: string | null;
+  score: number;
+  next: string | null;
+  nextScore: number;
+}
+export interface JoinReport {
+  codes: number;
+  /** Codes whose block numbers are exactly one street's. */
+  exact: number;
+  /** Codes given the best street short of exact. */
+  close: JoinLine[];
+  unmatched: JoinLine[];
+  doubled: { street: string; codes: string[] }[];
+  clashes: { address: string; postals: string[] }[];
+  fromCode: { postal: string; blk: string; street: string }[];
+}
+export declare function joinStreets(
+  blocks: { postal: string; blk: string; code: string }[],
+  rows: { blk_no?: string; street?: string }[]
+): { streets: Map<string, string>; report: JoinReport };
+
+export declare function encodeUint(v: number): string;
+export declare function blkToken(blk: string, postal: string): string;
+
+/** The address list as written to public/blocks/addresses.json, less its build time. */
+export interface PackedAddresses {
+  v: number;
+  blocks: number;
+  streets: string[];
+  postal: string;
+  blk: string;
+  street: string;
+  at: string;
+}
+export declare function packAddresses(blocks: { postal: string; blk: string; lat: number; lng: number }[], streets: Map<string, string>): PackedAddresses;

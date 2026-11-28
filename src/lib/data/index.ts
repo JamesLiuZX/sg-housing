@@ -1,6 +1,7 @@
 /**
  * Blk's data layer: from a typed address to a block's footprint, facades,
- * facts and resale history, using open government data only.
+ * facts and resale history, using open government data only. Addresses are
+ * searched on the device, in the address list built from HDB's datasets.
  *
  *   const found = await searchAddress('440A Clementi Ave 3', { signal });
  *   if (found.status === 'ok') {
@@ -17,7 +18,9 @@
 
 export type * from './types';
 
-export { searchAddress, configureOneMap, cleanQuery, type OneMapConfig } from './onemap';
+export { searchAddress, readQuery, findBlocks, PAGE_SIZE, type Query } from './search';
+export { addressOfPostal, loadAddresses, type Address, type AddressBook } from './addresses';
+export { configureOneMap, cleanQuery, type OneMapConfig } from './onemap';
 export { loadBlock, loadBlockIndexInfo, configureBlocks, cleanPostal, toBlockFrame, type LoadBlockOptions } from './blocks';
 export { facades, facadeFacing, bearingOf, outwardBearing, bearingDiff, type FacadeOptions } from './facades';
 export {

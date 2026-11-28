@@ -5,9 +5,11 @@ import { northForFacing } from '../plan/facing';
 import { mirror } from '../plan/mirror';
 import { templateById, templates, type Candidate, type Template } from '../plan/templates';
 import type { Plan, Wall } from '../plan/types';
-import { dayPath, roomSunForDay, roomsLitNow, sunAt, sunTimes, type RoomSun, type SunDate } from '../sg/solar';
+import { openScene, roomsAt, shadeScene, shutWindows, sunDay, sunYear, windowsAt, type DaySun, type RoomDay, type ShadeScene } from '../sg/shade';
+import { dayPath, sunAt, sunTimes, type SunDate } from '../sg/solar';
 import { T0, T1 } from './arc';
 import { layoutFor } from './candidates';
+import { sideOf } from './params';
 import { flatOptions, ok, salesAt, storeysOf, usualOption, usualStorey, type FlatOption } from './place';
 import { facingOf, sunSummary } from './sunText';
 
@@ -38,8 +40,14 @@ export interface Arrival {
   storey?: number | null;
   /** Bearing of the side the living room faces. */
   side?: number | null;
+  /** Which side, by its place in `sides`, when another faces the same way; used only if it faces `side` (params.ts sideOf). */
+  face?: number | null;
+  /** Where along the side the flat is, 0 to 1. */
+  along?: number | null;
   /** "4 ROOM". */
   type?: string | null;
+  /** The typical layout a link was made with, kept when it is one of the type chosen, so the flat sent is the flat seen. */
+  layout?: string | null;
   mirrored?: boolean;
 }
 
@@ -155,13 +163,54 @@ export class Session {
   readonly times = $derived(sunTimes(this.date));
   readonly sun = $derived(sunAt(this.date, this.minutes));
 
+  /**
+   * The flat's windows and what stands round them (sg/shade.ts): its block and
+   * the neighbours at the heights the model draws them, once the flat is on a
+   * side of a real block. The typical flat has nothing round it, so no shade
+   * from other blocks is counted for it.
+   */
+  readonly shade: ShadeScene = $derived.by(() => {
+    const block = this.block;
+    const facade = this.facade;
+    if (!block || !facade) return openScene(this.plan, this.bearing);
+    // What the neighbours are decides their parapets, as in the model; new heights bring new records.
+    void this.neighbourStoreys;
+    const kinds = Object.fromEntries(knownNeighbourHeights(block).found.map((h) => [h.postal, h.kind]));
+    return shadeScene({
+      block,
+      storeys: this.storeys,
+      storeysKnown: this.storeysKnown !== null,
+      neighbourStoreys: this.neighbourStoreys,
+      neighbourKinds: kinds,
+      plan: this.plan,
+      bearing: this.bearing,
+      storey: this.storey,
+      facade,
+      along: this.along
+    });
+  });
+  /** The chosen day, room by room and for the whole flat, with the neighbours' shade counted. */
+  readonly day: DaySun = $derived(sunDay(this.shade, this.date));
   /** Each windowed room's hours of direct sun on the chosen day. */
-  readonly roomSun: Map<string, RoomSun> = $derived.by(() => new Map(roomSunForDay(this.plan, this.bearing, this.date).map((r) => [r.room, r])));
+  readonly roomSun: Map<string, RoomDay> = $derived(new Map(this.day.rooms.map((r) => [r.room, r])));
+  /** The 21st of every month, for "Through the year". Worked out the first time something reads it. */
+  readonly year: DaySun[] = $derived(sunYear(this.shade, YEAR));
 
+  /** Each window and each room this minute. */
+  readonly windows = $derived(windowsAt(this.shade, this.sun));
+  readonly rooms = $derived(roomsAt(this.windows));
   /** Rooms lit this minute, as a stable string so readers only wake when the set changes. */
-  readonly litKey = $derived.by(() => roomsLitNow(this.plan, this.bearing, this.sun).sort().join(','));
+  readonly litKey = $derived(
+    this.rooms
+      .filter((r) => r.sun)
+      .map((r) => r.room)
+      .sort()
+      .join(',')
+  );
   readonly lit = $derived(this.litKey ? this.litKey.split(',') : []);
-  readonly summary = $derived.by(() => sunSummary(this.plan, this.lit, this.sun, this.times.rise));
+  /** Windows a building keeps the sun off this minute, for the model (Viewer.setShade), as a stable string. */
+  readonly shutKey = $derived(shutWindows(this.windows).sort().join(','));
+  readonly summary = $derived.by(() => sunSummary(this.plan, this.rooms, this.day, this.sun, this.minutes, this.times.rise));
   readonly facing = $derived.by(() => facingOf(this.plan, this.bearing));
 
   // ── Choosing a flat in a block ──
@@ -174,9 +223,15 @@ export class Session {
     const options = this.options;
     const asked = want.type ? (options.find((o) => o.flatType === want.type) ?? { flatType: want.type }) : null;
     this.mirrored = !!want.mirrored;
-    this.#side = want.side != null ? facadeFacing(this.sides, want.side) : null;
-    this.along = 0.5;
+    this.#side = want.side != null ? sideOf(this.sides, want.side, want.face) : null;
+    this.along = Math.min(1, Math.max(0, want.along ?? 0.5));
     this.chooseFlat(asked ?? usualOption(lookup, options));
+    const kept = want.layout && this.option && want.layout !== this.candidate?.template.id ? templateById(want.layout) : undefined;
+    const layout = kept && this.option ? layoutFor(this.option, lookup, [kept]).candidate : null;
+    if (layout) {
+      this.candidate = layout;
+      this.orient();
+    }
   }
 
   /** Back to the typical flat and the poster. */

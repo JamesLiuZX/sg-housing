@@ -2,11 +2,14 @@
 /**
  * Builds Blk's block index: HDB's building footprints, simplified and packed
  * into one small JSON file per two-digit postal sector, so the app can turn a
- * postal code into a footprint with one static fetch of a few kilobytes.
+ * postal code into a footprint with one static fetch of a few kilobytes; and
+ * the address list, every block's postal code, number and street in one file,
+ * which the app searches on the device.
  *
- *   npm run blocks                      download the dataset and rebuild public/blocks/
- *   npm run blocks -- --input f.geojson  rebuild from a file already downloaded
- *   npm run blocks -- --out some/dir     write somewhere else
+ *   npm run blocks                        download both datasets and rebuild public/blocks/
+ *   npm run blocks -- --input f.geojson   use footprints already downloaded
+ *   npm run blocks -- --property f.csv    use HDB Property Information already downloaded
+ *   npm run blocks -- --out some/dir      write somewhere else
  *
  * Node 22, no dependencies. The pure functions are exported so the tests can
  * check that what this script packs is exactly what src/lib/data/shard.ts
@@ -31,6 +34,35 @@
  *   an alphabet that never needs escaping in JSON or URLs. It is about half the
  *   size of the same integers written as JSON arrays.
  * - Rings are not closed: the first vertex is not repeated at the end.
+ *
+ * Address list (version 1), public/blocks/addresses.json: every block's postal
+ * code, block number and street, so the app can search addresses on the
+ * device without loading the sector files.
+ *
+ *   { "v": 1, "built": "...", "blocks": 13509, "streets": ["ADMIRALTY DR", ...],
+ *     "postal": "<n>", "blk": "<b>", "street": "<n>", "at": "<z>" }
+ *
+ * - One block after another in ascending postal-code order; each of the four
+ *   strings holds one item per block in that order.
+ * - `streets` is every street the list names, in HDB's spelling ("CLEMENTI
+ *   AVE 3"), sorted.
+ * - `postal`: each postal code as its difference from the one before (the
+ *   first from 0), as an unsigned number.
+ * - `blk`: one character when the block number is the postal code's last
+ *   three digits as a number plus an optional letter: that letter, or "." for
+ *   none ("440A" at 121440 is "A", "19" at 270019 is "."); otherwise the
+ *   number in full between brackets, "(41)".
+ * - `street`: one plus the street's index in `streets` as an unsigned number,
+ *   or 0 where the street is not known for certain.
+ * - `at`: the footprint's centroid (the origin `loadBlock` puts the block at),
+ *   latitude then longitude in units of 0.00001 degrees, about a metre, each
+ *   as its signed difference from the previous block's.
+ * - Numbers are written five bits at a time in ALPHABET as the rings are;
+ *   unsigned ones skip the zigzag step.
+ *
+ * Street names come from HDB Property Information, which has block numbers
+ * and streets but no postal codes; the footprints have postal codes and SLA's
+ * street code but no street names. `joinStreets` joins the two; see there.
  */
 
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -43,6 +75,9 @@ export const ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrs
 
 /** data.gov.sg "HDB Existing Building": one footprint polygon per block. */
 export const FOOTPRINT_DATASET = 'd_16b157c52ed637edd6ba1232e026258d';
+/** data.gov.sg "HDB Property Information": block number, street and facts per block; no postal code. */
+export const PROPERTY_DATASET = 'd_17f5382f26140b1fdae0ba2ef6239d2f';
+export const ADDRESS_VERSION = 1;
 
 export const DEFAULTS = Object.freeze({
   /** Douglas-Peucker tolerance, metres. Keeps every step a person would notice from the street. */
@@ -284,8 +319,33 @@ function openRing(coords) {
 }
 
 /**
- * Turns the footprint FeatureCollection into shard objects, one per sector.
- * Pure: no I/O, so the tests can run it on a hand-made collection.
+ * Area-weighted centroid of packed rings (integer units, outer rings
+ * counter-clockwise and holes clockwise), in metres. The same sum as
+ * centroidOf in src/lib/data/shard.ts runs on the decoded rings, so the
+ * address list and `loadBlock` agree on where a block is.
+ */
+export function ringsCentroid(rings, unit) {
+  let cx = 0;
+  let cy = 0;
+  let a = 0;
+  for (const r of rings)
+    for (let i = 0, n = r.length; i < n; i++) {
+      const [x0, y0] = r[i];
+      const [x1, y1] = r[(i + 1) % n];
+      const k = x0 * y1 - x1 * y0;
+      cx += (x0 + x1) * k;
+      cy += (y0 + y1) * k;
+      a += k;
+    }
+  if (a === 0) return [rings[0][0][0] * unit, rings[0][0][1] * unit];
+  return [(cx / (3 * a)) * unit, (cy / (3 * a)) * unit];
+}
+
+/**
+ * Turns the footprint FeatureCollection into shard objects, one per sector,
+ * and lists every block packed (postal code, block number, SLA street code
+ * and centroid) for the address list. Pure: no I/O, so the tests can run it
+ * on a hand-made collection.
  */
 export function buildShards(collection, options = {}) {
   const opts = { ...DEFAULTS, ...options };
@@ -306,7 +366,8 @@ export function buildShards(collection, options = {}) {
       continue;
     }
     const blk = String(f.properties.BLK_NO ?? '').trim().toUpperCase();
-    const entry = byPostal.get(postal) ?? { postal, blk, polys: [] };
+    const code = String(f.properties.ST_COD ?? '').trim().toUpperCase();
+    const entry = byPostal.get(postal) ?? { postal, blk, code, polys: [] };
     entry.polys.push(...polys);
     byPostal.set(postal, entry);
   }
@@ -319,6 +380,7 @@ export function buildShards(collection, options = {}) {
   }
 
   const shards = new Map();
+  const blocks = [];
   for (const [sector, entries] of [...bySector].sort(([a], [b]) => a.localeCompare(b))) {
     // The frame's origin is the middle of the sector, rounded so that the
     // file states exactly the origin the coordinates were measured from.
@@ -381,13 +443,246 @@ export function buildShards(collection, options = {}) {
       stats.maxVertices = Math.max(stats.maxVertices, vertices);
       stats.blocks++;
       rows.push([entry.postal, entry.blk, ...rings.map(encodeRing)]);
+      const [lat, lng] = frame.toLatLng(...ringsCentroid(rings, opts.unit));
+      blocks.push({ postal: entry.postal, blk: entry.blk, code: entry.code, lat, lng });
     }
     shards.set(sector, {
       shard: { v: SHARD_VERSION, sector, origin: [lat0, lng0], unit: opts.unit, blocks: rows },
       bbox: [s, w, n, e].map((v) => Number(v.toFixed(6)))
     });
   }
-  return { shards, stats, options: opts };
+  blocks.sort((a, b) => a.postal.localeCompare(b.postal));
+  return { shards, blocks, stats, options: opts };
+}
+
+// ---------------------------------------------------------------------------
+// Street names for the address list.
+
+/** RFC 4180 CSV (data.gov.sg's download format) to one object per row, keyed by the header. */
+export function parseCsv(text) {
+  const rows = [];
+  let row = [];
+  let field = '';
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch !== '"') field += ch;
+      else if (text[i + 1] === '"') {
+        field += '"';
+        i++;
+      } else quoted = false;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ',') {
+      row.push(field);
+      field = '';
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(field);
+      field = '';
+      if (row.length > 1 || row[0] !== '') rows.push(row);
+      row = [];
+    } else field += ch;
+  }
+  if (field !== '' || row.length) {
+    row.push(field);
+    rows.push(row);
+  }
+  const [head = [], ...body] = rows;
+  const keys = head.map((h) => h.replace(/^﻿/, '').trim());
+  return body.map((r) => Object.fromEntries(keys.map((k, i) => [k, r[i] ?? ''])));
+}
+
+/** HDB's abbreviations spelled out, for reading a street code's letters. The table in src/lib/data/street.ts, reversed. */
+const SPELLED = {
+  AVE: 'AVENUE', BT: 'BUKIT', CTRL: 'CENTRAL', CL: 'CLOSE', "C'WEALTH": 'COMMONWEALTH', CRES: 'CRESCENT', DR: 'DRIVE',
+  GDN: 'GARDEN', GDNS: 'GARDENS', HTS: 'HEIGHTS', IND: 'INDUSTRIAL', JLN: 'JALAN', KG: 'KAMPONG', LOR: 'LORONG', MKT: 'MARKET',
+  NTH: 'NORTH', PK: 'PARK', PL: 'PLACE', RD: 'ROAD', STH: 'SOUTH', SQ: 'SQUARE', ST: 'STREET', TG: 'TANJONG', TER: 'TERRACE', UPP: 'UPPER'
+};
+const NUMBERED = /^\d+[A-Z]?$/;
+
+/**
+ * The three letters SLA's street code starts with for a street in HDB's
+ * spelling: "CLEMENTI AVE 3" is CLA..., "JLN BT MERAH" BUM..., "HAIG RD" HAI....
+ * Spell out HDB's abbreviations, drop a leading JALAN, LORONG or KAMPONG and
+ * any number after it, a closing ROAD and closing numbers ("5", "1A", not
+ * "E3"); then a one-word name gives its first three letters and a longer one
+ * the first two letters of its first word and the first of its last. A
+ * leading "ST." is Saint, kept as ST. Read off the 640 street codes whose
+ * blocks are exactly one street's in November 2026, every one of which it fits.
+ */
+export function codeLetters(street) {
+  let w = String(street)
+    .trim()
+    .toUpperCase()
+    .split(/\s+/)
+    .map((x, i) => (i === 0 && x === 'ST.' ? 'ST' : (SPELLED[x] ?? x)).replace(/[^A-Z0-9]/g, ''))
+    .filter(Boolean);
+  while (w.length > 1 && ['JALAN', 'LORONG', 'KAMPONG'].includes(w[0])) w = w.slice(1);
+  while (w.length > 1 && NUMBERED.test(w[0])) w = w.slice(1);
+  if (w.length > 1 && w[w.length - 1] === 'ROAD') w = w.slice(0, -1);
+  while (w.length > 1 && NUMBERED.test(w[w.length - 1])) w = w.slice(0, -1);
+  if (!w.length) return '';
+  return w.length === 1 ? w[0].slice(0, 3) : w[0].slice(0, 2) + w[w.length - 1][0];
+}
+
+/**
+ * How sure a street code's street must be. Jaccard of block-number sets: the
+ * best street must share at least this much, and the next best less than
+ * RUNNER_UP, or the code keeps no street. In November 2026 every street taken
+ * scored 0.75 or more and the only runner-up 0.4.
+ */
+export const JOIN = Object.freeze({ least: 0.6, runnerUp: 0.5 });
+
+/**
+ * Gives each block its street, or none where that is not certain.
+ *
+ * The footprints carry a postal code, a block number and SLA's street code
+ * (ST_COD, e.g. CLA03R) but no street name; HDB Property Information carries
+ * a block number and a street name but no postal code. Within a street code
+ * every block shares one street, so the join is per code: the candidates are
+ * the streets whose name spells the code's letters (`codeLetters`), each
+ * scored by how far its block numbers and the code's agree (Jaccard), and the
+ * best is taken only when it is clear (`JOIN`). A street claimed by two codes,
+ * and a block number claimed twice on one street, lose their street: an
+ * address cannot be in two places.
+ *
+ * `blocks`: { postal, blk, code }; `rows`: { blk_no, street } as Property
+ * Information has them. Returns the street per postal code and a report.
+ */
+export function joinStreets(blocks, rows) {
+  const onStreet = new Map();
+  for (const r of rows) {
+    const blk = String(r.blk_no ?? '').trim().toUpperCase();
+    const street = String(r.street ?? '').trim().toUpperCase().replace(/\s+/g, ' ');
+    if (!blk || !street) continue;
+    if (!onStreet.has(street)) onStreet.set(street, new Set());
+    onStreet.get(street).add(blk);
+  }
+  const byLetters = new Map();
+  for (const s of onStreet.keys()) {
+    const k = codeLetters(s);
+    if (!byLetters.has(k)) byLetters.set(k, []);
+    byLetters.get(k).push(s);
+  }
+  const byCode = new Map();
+  for (const b of blocks) {
+    if (!byCode.has(b.code)) byCode.set(b.code, []);
+    byCode.get(b.code).push(b);
+  }
+
+  const report = { codes: byCode.size, exact: 0, close: [], unmatched: [], doubled: [], clashes: [], fromCode: [] };
+  const chosen = new Map();
+  for (const [code, list] of [...byCode].sort(([a], [b]) => a.localeCompare(b))) {
+    const mine = new Set(list.map((b) => b.blk));
+    const ranked = (code.length >= 3 ? (byLetters.get(code.slice(0, 3)) ?? []) : [])
+      .map((street) => {
+        const theirs = onStreet.get(street);
+        let both = 0;
+        for (const x of mine) if (theirs.has(x)) both++;
+        return { street, score: both / (mine.size + theirs.size - both) };
+      })
+      .filter((c) => c.score > 0)
+      .sort((a, b) => b.score - a.score || a.street.localeCompare(b.street));
+    const [best, next] = ranked;
+    const line = { code, blocks: list.length, best: best?.street ?? null, score: best?.score ?? 0, next: next?.street ?? null, nextScore: next?.score ?? 0 };
+    if (!best || best.score < JOIN.least || (next && next.score >= JOIN.runnerUp)) {
+      report.unmatched.push(line);
+      continue;
+    }
+    chosen.set(code, best.street);
+    if (best.score === 1) report.exact++;
+    else report.close.push(line);
+  }
+
+  const claims = new Map();
+  for (const [code, street] of chosen) {
+    if (!claims.has(street)) claims.set(street, []);
+    claims.get(street).push(code);
+  }
+  for (const [street, codes] of claims)
+    if (codes.length > 1) {
+      report.doubled.push({ street, codes });
+      for (const c of codes) chosen.delete(c);
+    }
+
+  const streets = new Map();
+  for (const b of blocks) {
+    const street = chosen.get(b.code);
+    if (street) streets.set(b.postal, street);
+  }
+  const at = new Map();
+  for (const b of blocks) {
+    const street = streets.get(b.postal);
+    if (!street) continue;
+    const key = `${b.blk}|${street}`;
+    if (!at.has(key)) at.set(key, []);
+    at.get(key).push(b.postal);
+  }
+  for (const [key, postals] of at)
+    if (postals.length > 1) {
+      report.clashes.push({ address: key.replace('|', ' '), postals });
+      for (const p of postals) streets.delete(p);
+    }
+  for (const b of blocks) {
+    const street = streets.get(b.postal);
+    if (street && !onStreet.get(street).has(b.blk)) report.fromCode.push({ postal: b.postal, blk: b.blk, street });
+  }
+  return { streets, report };
+}
+
+/** Unsigned integers, five bits a character: the ring encoding without the zigzag step. */
+export function encodeUint(v) {
+  let z = v;
+  let s = '';
+  while (z >= 32) {
+    s += ALPHABET[32 + (z % 32)];
+    z = Math.floor(z / 32);
+  }
+  return s + ALPHABET[z];
+}
+
+/** The `blk` item for a block: one character when its number is the postal code's last three digits, else the number in brackets. */
+export function blkToken(blk, postal) {
+  const m = /^([1-9]\d{0,2})([A-Z]?)$/.exec(blk);
+  if (m && m[1].padStart(3, '0') === postal.slice(3)) return m[2] || '.';
+  if (!/^[0-9A-Z]+$/.test(blk)) throw new Error(`block number ${JSON.stringify(blk)} at ${postal} cannot be written`);
+  return `(${blk})`;
+}
+
+const E5 = 1e5;
+
+/**
+ * Packs the address list described at the top of this file. `blocks`:
+ * { postal, blk, lat, lng } in any order; `streets`: street by postal code,
+ * for the blocks that have one. Pure.
+ */
+export function packAddresses(blocks, streets) {
+  const list = [...blocks].sort((a, b) => a.postal.localeCompare(b.postal));
+  const names = [...new Set(list.map((b) => streets.get(b.postal)).filter(Boolean))].sort();
+  const index = new Map(names.map((s, i) => [s, i]));
+  let postal = '';
+  let blk = '';
+  let street = '';
+  let at = '';
+  let prev = 0;
+  let lat0 = 0;
+  let lng0 = 0;
+  for (const b of list) {
+    const p = Number(b.postal);
+    if (!/^\d{6}$/.test(b.postal) || p <= prev) throw new Error(`postal code ${b.postal} out of order or repeated`);
+    postal += encodeUint(p - prev);
+    prev = p;
+    blk += blkToken(b.blk, b.postal);
+    const s = streets.get(b.postal);
+    street += encodeUint(s ? index.get(s) + 1 : 0);
+    const lat = Math.round(b.lat * E5);
+    const lng = Math.round(b.lng * E5);
+    at += encodeInt(lat - lat0) + encodeInt(lng - lng0);
+    lat0 = lat;
+    lng0 = lng;
+  }
+  return { v: ADDRESS_VERSION, blocks: list.length, streets: names, postal, blk, street, at };
 }
 
 // ---------------------------------------------------------------------------
@@ -425,16 +720,30 @@ async function datasetUrl(id) {
   throw new Error(`data.gov.sg did not prepare a download for ${id}`);
 }
 
-async function datasetMeta(id) {
+async function datasetMeta(id, fallbackName) {
   const body = await getJson(`${API_PROD}/${id}/metadata`);
   const d = body?.data ?? {};
-  return { id, name: d.name ?? 'HDB Existing Building', lastUpdatedAt: d.lastUpdatedAt ?? null, url: `https://data.gov.sg/datasets/${id}/view` };
+  return { id, name: d.name ?? fallbackName, lastUpdatedAt: d.lastUpdatedAt ?? null, url: `https://data.gov.sg/datasets/${id}/view` };
+}
+
+/** A dataset's file: from disk when a path is given, else downloaded from data.gov.sg. */
+async function datasetText(id, path, label) {
+  if (path) {
+    console.log(`Reading ${path}`);
+    return readFile(path, 'utf8');
+  }
+  const url = await datasetUrl(id);
+  console.log(`Downloading ${label}`);
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${res.status} downloading ${label}`);
+  return res.text();
 }
 
 function parseArgs(argv) {
-  const args = { input: null, out: 'public/blocks' };
+  const args = { input: null, property: null, out: 'public/blocks' };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--input') args.input = argv[++i];
+    else if (argv[i] === '--property') args.property = argv[++i];
     else if (argv[i] === '--out') args.out = argv[++i];
     else throw new Error(`Unknown argument ${argv[i]}`);
   }
@@ -454,20 +763,17 @@ async function main() {
   const accessed = new Date();
 
   console.log('Fetching dataset details from data.gov.sg');
-  const meta = await datasetMeta(FOOTPRINT_DATASET);
-  let text;
-  if (args.input) {
-    console.log(`Reading ${args.input}`);
-    text = await readFile(args.input, 'utf8');
-  } else {
-    const url = await datasetUrl(FOOTPRINT_DATASET);
-    console.log(`Downloading ${meta.name} (updated ${meta.lastUpdatedAt})`);
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`${res.status} downloading the footprints`);
-    text = await res.text();
-  }
-  const collection = JSON.parse(text);
-  const { shards, stats, options } = buildShards(collection);
+  const meta = await datasetMeta(FOOTPRINT_DATASET, 'HDB Existing Building');
+  await sleep(3000);
+  const propertyMeta = await datasetMeta(PROPERTY_DATASET, 'HDB Property Information');
+  await sleep(3000);
+  const collection = JSON.parse(await datasetText(FOOTPRINT_DATASET, args.input, `${meta.name} (updated ${meta.lastUpdatedAt})`));
+  if (!args.input && !args.property) await sleep(5000);
+  const property = parseCsv(await datasetText(PROPERTY_DATASET, args.property, `${propertyMeta.name} (updated ${propertyMeta.lastUpdatedAt})`));
+  if (!property.length || !('blk_no' in property[0]) || !('street' in property[0])) throw new Error('HDB Property Information has no blk_no and street columns');
+  const { shards, blocks, stats, options } = buildShards(collection);
+  const { streets, report } = joinStreets(blocks, property);
+  const addresses = { ...packAddresses(blocks, streets), built: accessed.toISOString() };
 
   await mkdir(out, { recursive: true });
   // Clear old shards so a sector that loses its last block does not linger.
@@ -486,16 +792,25 @@ async function main() {
     if (bytes > largest.bytes) largest = { sector, bytes, gzip };
   }
 
+  // The address list: ordered keys first so the file reads top to bottom.
+  const { v, built, blocks: count, streets: names, ...columns } = addresses;
+  const addressBody = JSON.stringify({ v, built, blocks: count, streets: names, ...columns });
+  await writeFile(join(out, 'addresses.json'), addressBody);
+  const addressBytes = Buffer.byteLength(addressBody);
+  const addressGzip = gzipSync(addressBody, { level: 9 }).length;
+  total += addressBytes;
+
   const manifest = {
     v: SHARD_VERSION,
     built: accessed.toISOString(),
     blocks: stats.blocks,
     sectors,
+    addresses: { file: 'addresses.json', v: ADDRESS_VERSION, blocks: count, withStreet: streets.size, streets: names.length, bytes: addressBytes },
     simplify: { tolerance: options.tolerance, unit: options.unit, minHole: options.minHole, minPart: options.minPart },
-    sources: [meta],
+    sources: [meta, propertyMeta],
     licence: 'Singapore Open Data Licence version 1.0',
     licenceUrl: LICENCE_URL,
-    attribution: attributionLine(meta.name, accessed)
+    attribution: attributionLine(`${meta.name} and ${propertyMeta.name}`, accessed)
   };
   // One line per sector keeps the monthly diff readable without spreading every bbox over six lines.
   const manifestBody = JSON.stringify(manifest, null, 1).replace(/\[\s+([^\]{}]*?)\s+\]/g, (_, inner) => `[${inner.replace(/\s+/g, ' ')}]`);
@@ -507,6 +822,14 @@ async function main() {
   console.log(`  dropped: ${stats.droppedHoles} air wells under ${options.minHole} m², ${stats.droppedParts} fragments under ${options.minPart} m²`);
   console.log(`  vertices: ${stats.verticesIn} in, ${stats.verticesOut} out (mean ${(stats.verticesOut / stats.blocks).toFixed(1)}, max ${stats.maxVertices})`);
   console.log(`  size: ${kb(total)} in all; largest ${largest.sector}.json ${kb(largest.bytes)} (${kb(largest.gzip)} gzipped)`);
+  console.log(`\nStreets from ${propertyMeta.name} (${property.length} rows): ${report.codes} street codes, ${report.exact} exactly one street's blocks`);
+  for (const c of report.close) console.log(`  near: ${c.code} (${c.blocks} blocks) is ${c.best}, ${c.score.toFixed(2)}${c.next ? `; next ${c.next} ${c.nextScore.toFixed(2)}` : ''}`);
+  for (const c of report.unmatched) console.log(`  no street: ${c.code} (${c.blocks} blocks)${c.best ? `, best ${c.best} ${c.score.toFixed(2)}` : ''}${c.next ? `, next ${c.next} ${c.nextScore.toFixed(2)}` : ''}`);
+  for (const d of report.doubled) console.log(`  no street: ${d.street} is claimed by ${d.codes.join(' and ')}`);
+  for (const c of report.clashes) console.log(`  no street: ${c.address} is claimed by ${c.postals.join(' and ')}`);
+  for (const f of report.fromCode) console.log(`  street from its code only (no such row in HDB's list): ${f.blk} ${f.street}, ${f.postal}`);
+  console.log(`  ${streets.size} of ${count} blocks have a street, ${count - streets.size} have none`);
+  console.log(`  addresses.json ${kb(addressBytes)} (${kb(addressGzip)} gzipped)`);
   console.log(`Wrote ${out}`);
 }
 

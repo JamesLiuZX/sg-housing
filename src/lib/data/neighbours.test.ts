@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { packAddresses } from '../../../scripts/build-blocks.mjs';
+import { configureBlocks } from './blocks';
 import { cacheClear, setCacheStorage, type StorageLike } from './cache';
 import { configureDataGov, HEIGHT_FIELDS } from './datagov';
 import { lookupDemo } from './demo';
@@ -22,26 +24,30 @@ function stranger(count: number): Block {
   };
 }
 
-/** Neighbour i is Blk 10+i, 10+i storeys, on Test Avenue 1 or Test Street 2 in turn; Blk 11 is a car park. */
+/** Neighbour i is Blk 10+i, 10+i storeys, on Test Ave 1 or Test St 2 in turn; Blk 11 is a car park. */
 function place(postal: string) {
   const i = Number(postal.slice(2));
   const odd = i % 2 === 1;
-  return { i, blk: String(10 + i), road: odd ? 'TEST STREET 2' : 'TEST AVENUE 1', street: odd ? 'TEST ST 2' : 'TEST AVE 1', storeys: 10 + i };
+  return { i, blk: String(10 + i), street: odd ? 'TEST ST 2' : 'TEST AVE 1', storeys: 10 + i };
 }
 
+const INDEX = 'https://index.test/';
+/** Where the address list is served for the test running now: a new place each test, as the list is kept for the visit. */
+let index = '';
+
 /**
- * OneMap and data.gov.sg as far as these blocks go. `unplaced`: postal codes
- * OneMap has nothing at. `unrecorded`: block numbers Property Information has no row for.
+ * The address list and data.gov.sg as far as these blocks go. `unplaced`:
+ * postal codes whose street the address list does not know. `unrecorded`:
+ * block numbers Property Information has no row for.
  */
 function services(options: { unplaced?: string[]; unrecorded?: string[] } = {}): Route {
+  const postals = [...Array(20).keys()].map((i) => `99${String(i).padStart(4, '0')}`);
+  const list = packAddresses(
+    postals.map((postal) => ({ postal, blk: place(postal).blk, lat: 1.316, lng: 103.764 })),
+    new Map(postals.filter((p) => !options.unplaced?.includes(p)).map((p) => [p, place(p).street]))
+  );
   return (url) => {
-    if (url.hostname === 'www.onemap.gov.sg') {
-      const postal = url.searchParams.get('searchVal') ?? '';
-      if (options.unplaced?.includes(postal)) return json({ found: 0, totalNumPages: 0, pageNum: 1, results: [] });
-      const p = place(postal);
-      const address = `${p.blk} ${p.road} SINGAPORE ${postal}`;
-      return json({ found: 1, results: [{ BLK_NO: p.blk, ROAD_NAME: p.road, BUILDING: 'NIL', ADDRESS: address, POSTAL: postal, LATITUDE: '1.316', LONGITUDE: '103.764' }] });
-    }
+    if (url.href === `${index}addresses.json`) return json(list);
     const f = JSON.parse(url.searchParams.get('filters') ?? '{}') as { blk_no: string[]; street?: string[] };
     const rows = [...Array(20).keys()]
       .map((i) => place(`99${String(i).padStart(4, '0')}`))
@@ -58,10 +64,11 @@ function services(options: { unplaced?: string[]; unrecorded?: string[] } = {}):
 }
 
 const isOneMap = (c: Call): boolean => c.url.hostname === 'www.onemap.gov.sg';
+const isAddressList = (c: Call): boolean => c.url.pathname.endsWith('/addresses.json');
 const isDataGov = (c: Call): boolean => c.url.hostname === 'data.gov.sg';
 const numbers = (c: Call): string[] => (JSON.parse(c.url.searchParams.get('filters') ?? '{}') as { blk_no: string[] }).blk_no;
 
-/** Runs a lookup to its end on the fake clock, where OneMap's half-second pacing takes no real time. */
+/** Runs a lookup to its end on the fake clock, where data.gov.sg's pacing takes no real time. */
 async function finish<T>(p: Promise<T>): Promise<T> {
   let done = false;
   void p.then(() => (done = true));
@@ -69,20 +76,24 @@ async function finish<T>(p: Promise<T>): Promise<T> {
   return p;
 }
 
-// Each test starts an hour after the last on the fake clock, so OneMap's pacing carries nothing over.
+// Each test starts an hour after the last on the fake clock, so data.gov.sg's pacing carries nothing over.
 let clock = Date.now();
+let run = 0;
 beforeEach(() => {
   vi.useFakeTimers({ now: (clock += 3600_000) });
   setCacheStorage(null);
   cacheClear();
   configureOneMap({});
   configureDataGov({ ratePer10s: 1000 });
+  index = `${INDEX}${++run}/`;
+  configureBlocks({ baseUrl: index });
 });
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   vi.restoreAllMocks();
   setCacheStorage(undefined);
+  configureBlocks({ baseUrl: null });
 });
 
 describe('knownNeighbourHeights', () => {
@@ -111,12 +122,13 @@ describe('knownNeighbourHeights', () => {
 });
 
 describe('lookupNeighbourHeights', () => {
-  it('asks about the nearest eight, nearest first: a OneMap search each, one data.gov.sg search per four', async () => {
+  it('asks about the nearest eight, nearest first: streets from the address list, one data.gov.sg search per four, nothing from OneMap', async () => {
     const block = stranger(10);
     const calls = mockFetch(services());
     const r = await finish(lookupNeighbourHeights(block));
     const nearest = block.neighbours.slice(0, 8).map((n) => n.postal);
-    expect(calls.filter(isOneMap).map((c) => c.url.searchParams.get('searchVal'))).toEqual(nearest);
+    expect(calls.filter(isOneMap)).toHaveLength(0);
+    expect(calls.filter(isAddressList)).toHaveLength(1);
     expect(calls.filter(isDataGov).map(numbers)).toEqual([
       ['10', '11', '12', '13'],
       ['14', '15', '16', '17']
@@ -205,13 +217,20 @@ describe('lookupNeighbourHeights', () => {
     const progress = vi.fn();
     const calls = mockFetch(services());
     const pending = lookupNeighbourHeights(stranger(8), { signal: ctl.signal, onProgress: progress });
-    await vi.advanceTimersByTimeAsync(600);
     ctl.abort();
     const r = await finish(pending);
     expect(progress).not.toHaveBeenCalled();
-    expect(calls.filter(isOneMap).length).toBeLessThanOrEqual(2);
     expect(calls.filter(isDataGov)).toHaveLength(0);
     expect(r).toEqual({ storeys: {}, found: [], missing: [] });
+  });
+
+  it('stops between waves when its signal fires', async () => {
+    const ctl = new AbortController();
+    const calls = mockFetch(services());
+    const pending = lookupNeighbourHeights(stranger(8), { signal: ctl.signal, onProgress: () => ctl.abort() });
+    const r = await finish(pending);
+    expect(calls.filter(isDataGov)).toHaveLength(1);
+    expect(r.found.map((h) => h.blk)).toEqual(['10', '11', '12', '13']);
   });
 
   it('goes only as far as asked, counting neighbours already known', async () => {
@@ -221,7 +240,7 @@ describe('lookupNeighbourHeights', () => {
     const calls = mockFetch(services());
     const r = await finish(lookupNeighbourHeights(block, { limit: 3 }));
     // Of the nearest three, the second is known: only the first and the third are asked about.
-    expect(calls.filter(isOneMap).map((c) => c.url.searchParams.get('searchVal'))).toEqual(['990000', '990002']);
+    expect(calls.filter(isDataGov).map(numbers)).toEqual([['10', '12']]);
     // The fifth is farther than asked, and known already, so it is kept.
     expect(r.found.map((h) => h.postal)).toEqual(['990000', '990001', '990002', '990004']);
   });

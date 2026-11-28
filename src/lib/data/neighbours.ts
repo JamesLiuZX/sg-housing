@@ -2,8 +2,8 @@
  * How tall the blocks round a block are, so the shadows they throw across the
  * block stage are true. The block index has footprints only. HDB Property
  * Information has storeys, but it is keyed by block number and street, and
- * the index knows a neighbour by its number and postal code; OneMap turns
- * the postal code into the street.
+ * the index knows a neighbour by its number and postal code; the address list
+ * on the device (addresses.ts) turns the postal code into the street.
  *
  *   const now = knownNeighbourHeights(block);           // at once, no network
  *   viewer.showBlock({ block, storeys, label, neighbourStoreys: now.storeys });
@@ -12,19 +12,20 @@
  * What is known costs nothing: the bundled snapshot holds the demo block's
  * neighbours, and every answer is kept on the device for a week. The rest is
  * asked for once the block is on screen, nearest neighbour first and no
- * further than the eighth: a OneMap search per neighbour, one every half
- * second, then one data.gov.sg search for each four neighbours, paced with
- * every other data.gov.sg request. Nothing here rejects; a neighbour with no
- * answer keeps the engine's typical height.
+ * further than the eighth: each neighbour's street from the address list,
+ * then one data.gov.sg search for each four neighbours, paced with every
+ * other data.gov.sg request. Nothing here rejects; a neighbour with no answer
+ * (no street known for it, or no row in HDB's list) keeps the engine's
+ * typical height.
  */
 
+import { addressOfPostal } from './addresses';
 import { cacheGet, cachePut } from './cache';
 import { blockHeights, type BlockRef } from './datagov';
 import { snapshotHeights } from './demo';
-import { addressOfPostal } from './onemap';
 import type { Block, BlockHeight, Neighbour, NeighbourHeights } from './types';
 
-/** Neighbours asked about, nearest first: the near ones throw the shadows that matter, and each costs a OneMap search. */
+/** Neighbours asked about, nearest first: the near ones throw the shadows that matter, and each four cost a data.gov.sg search. */
 const LIMIT = 8;
 /** Neighbours per data.gov.sg search: the nearest heights arrive while the farther streets are still being found. */
 const WAVE = 4;
@@ -123,8 +124,7 @@ export async function lookupNeighbourHeights(block: Block, options: NeighbourLoo
   };
 
   try {
-    // Every street is asked for at once and OneMap's pacing serves them nearest
-    // first, so the next wave's streets are found while this wave's heights are fetched.
+    // Every street comes from the one address list, loaded once, so all are asked for at once.
     const places = ask.map((n) => addressOfPostal(n.postal, { signal }));
     for (let i = 0; i < ask.length && !signal?.aborted; i += WAVE) {
       const wave = ask.slice(i, i + WAVE);

@@ -5,7 +5,6 @@
   import { MONTHS, MONTHS_LONG } from './format';
   import type { Session } from './session.svelte';
   import SunArc from './SunArc.svelte';
-  import { sunReadout } from './sunText';
 
   /**
    * The Sun lens: one sheet, read top to bottom as the moment, the day it
@@ -14,11 +13,25 @@
    * for it, so that is stated, not offered: turning it would make every sun
    * sentence here wrong. The summary sits beside either, where the hand on
    * the arc does not cover it.
+   *
+   * The date is also the way to the whole year: under it, "Through the year"
+   * opens the year's drawing in the sheet. For a flat in a real block the
+   * summary counts the blocks round it and holds three lines, the most it
+   * takes, so the sheet keeps its height as the sun moves; the typical flat's
+   * summary holds two, and its third says that no other block is counted.
    */
   let { session }: { session: Session } = $props();
 
   let months = $state<HTMLElement>();
   const KEYS: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+
+  // The year's drawing takes a moment to work out: done while the page is idle, so "Through the year" opens at once.
+  $effect(() => {
+    void session.shade;
+    if (typeof requestIdleCallback !== 'function') return;
+    const id = requestIdleCallback(() => void session.year, { timeout: 3000 });
+    return () => cancelIdleCallback(id);
+  });
 
   /*
    * Twelve months across a phone leaves each one under 30 px wide, too narrow
@@ -69,10 +82,13 @@
 <section class="sun glass" aria-label="Sun">
   <div class="readout">
     <p class="time num">{clock(session.minutes)}</p>
-    <p class="when">
+    <button class="when" onclick={() => (session.sheet = 'year')} aria-haspopup="dialog">
       <span class="date">21 {MONTHS_LONG[session.month]}</span>
-      <span class="pos">{sunReadout(session.sun)}</span>
-    </p>
+      <span class="year">
+        Through the year
+        <svg width="7" height="10" viewBox="0 0 7 10" aria-hidden="true"><path d="M1.5 1.2 5.3 5l-3.8 3.8" /></svg>
+      </span>
+    </button>
     <button class="play" class:on={session.playing} onclick={() => session.togglePlay()} aria-label={session.playing ? 'Pause' : 'Play the day'}>
       <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
         <path class="i-play" d="M7.2 5.1v9.8a.6.6 0 0 0 .9.5l7.6-4.9a.6.6 0 0 0 0-1L8.1 4.6a.6.6 0 0 0-.9.5Z" />
@@ -126,7 +142,10 @@
       {:else}
         <p class="face">{session.facing.room} faces {session.facing.point} · <span class="num">{session.facing.deg}°</span></p>
       {/if}
-      <p class="summary" aria-live="polite">{session.summary}</p>
+      <p class="summary" class:placed={session.placed} aria-live="polite">{session.summary}</p>
+      {#if !session.placed}
+        <p class="alone">Shade from other blocks is not counted.</p>
+      {/if}
     </div>
   </div>
 </section>
@@ -156,23 +175,55 @@
     line-height: 1;
     letter-spacing: -0.035em;
   }
+  /* The day, and the way to its year: a button as tall as a finger, laid out as two lines of text. */
   .when {
     display: flex;
     flex-direction: column;
+    justify-content: center;
+    align-items: flex-start;
     min-width: 0;
+    min-height: 44px;
+    margin: 0 -8px;
+    padding: 0 8px;
+    border-radius: 12px;
     line-height: 1.25;
+    text-align: left;
+    transition: background-color 200ms;
   }
   .date {
     font-weight: 600;
     font-size: 13px;
     letter-spacing: -0.005em;
   }
-  .pos {
+  .year {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
     font-size: 12px;
     color: var(--ink-2);
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    transition: color 200ms;
+  }
+  .year path {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .year svg {
+    transition: transform 260ms var(--spring-snappy);
+  }
+  .when:active {
+    background: rgb(var(--ink-rgb) / 0.06);
+  }
+  @media (hover: hover) {
+    .when:hover .year {
+      color: var(--ink);
+    }
+    .when:hover .year svg {
+      transform: translateX(2px);
+    }
   }
 
   .play {
@@ -295,9 +346,18 @@
     font-size: 13.5px;
     line-height: 1.32;
     letter-spacing: -0.003em;
-    /* Two lines held open, so the sheet keeps its height while the sentence changes under a moving sun. */
+    /* Lines held open, so the sheet keeps its height while the sentence changes under a moving sun. */
     min-height: calc(2 * 1.32em);
     text-wrap: pretty;
+  }
+  /* Counting the blocks round the flat takes a third line at most. */
+  .summary.placed {
+    min-height: calc(3 * 1.32em);
+  }
+  .alone {
+    font-size: 12px;
+    line-height: 1.32;
+    color: var(--ink-2);
   }
 
   @media (min-width: 820px) {

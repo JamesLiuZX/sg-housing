@@ -4,14 +4,14 @@
   import { roadName, searchTrouble } from './place';
 
   /**
-   * The way in: one field for a block or a postal code, and what OneMap finds
-   * as you type. What is typed goes to OneMap and nowhere else, and is not
-   * kept. Only HDB blocks are offered: every address OneMap finds is checked
-   * against HDB's own list of blocks first, so a condo or a house is never
-   * listed only to be turned away once picked. Every answer gets its own
-   * plain sentence: nothing yet, searching, not an HDB block, or OneMap not
-   * answering, which names OneMap and points to the bundled block that works
-   * without it.
+   * The way in: one field for a block or a postal code, and the blocks that
+   * match as you type. The search runs on the device, over the list of every
+   * HDB block (the data layer's address list), so what is typed is sent
+   * nowhere and is not kept. Only HDB blocks are offered; a condo or a house
+   * is not in the list. (Were OneMap configured with a token, places it finds
+   * would be checked against HDB's list of blocks first.) Every answer gets
+   * its own plain sentence: nothing yet, searching, no HDB block, or the list
+   * not loading, which points to the bundled block that works without it.
    *
    * A combobox: arrows move through the blocks, Enter takes one, Escape
    * clears. On a phone the list opens upward, clear of the keyboard.
@@ -88,9 +88,10 @@
     const r = await searchAddress(q, { signal: c.signal });
     if (c.signal.aborted || r.status === 'aborted') return;
     if (r.status === 'ok') {
-      // Roads and landmarks have no block number: nothing for HDB to know about. The rest go to the block index.
-      const addresses = r.data.hits.filter((h) => h.blk !== '' && h.road !== '');
-      const sorted = await hdbCandidates(addresses, { signal: c.signal });
+      // Roads and landmarks have no block number: nothing for HDB to know about. The device's answers are
+      // HDB's blocks already; anything else (OneMap's, when configured) goes to the block index first.
+      const addresses = r.data.hits.filter((h) => h.blk !== '');
+      const sorted = r.data.hdb ? { blocks: addresses, others: [] } : await hdbCandidates(addresses, { signal: c.signal });
       if (!sorted) return;
       const { blocks, others } = sorted;
       answer = blocks.length
@@ -101,7 +102,7 @@
     } else if (r.status === 'not-found') {
       answer = { kind: 'none', query: q, places: false };
     } else if (r.status === 'unavailable') {
-      answer = { kind: 'down', why: searchTrouble(r) };
+      answer = { kind: 'down', why: r.service === 'blocks' ? 'The list of HDB blocks did not load.' : searchTrouble(r) };
     } else {
       answer = { kind: 'idle' };
     }
@@ -150,12 +151,15 @@
   const note = $derived.by((): { text: string; tone: 'quiet' | 'warn' } | null => {
     if (finding) return { text: `Finding ${finding}`, tone: 'quiet' };
     if (trouble && !query.trim()) return { text: trouble, tone: 'warn' };
-    if (busy && !hits.length) return { text: 'Searching OneMap', tone: 'quiet' };
+    if (busy && !hits.length) return { text: 'Searching every HDB block on this device', tone: 'quiet' };
     if (busy) return null;
     if (answer.kind === 'none') {
+      const postal = /(?:^|\D)(\d{6})(?!\d)/.exec(answer.query)?.[1];
       return answer.places
         ? { text: 'That is a road or a place, not a block. Add the block number, like 440A Clementi Ave 3.', tone: 'warn' }
-        : { text: `No HDB block found for “${answer.query}”. Try a block and street, or a six-digit postal code.`, tone: 'warn' };
+        : postal
+          ? { text: `No HDB block has the postal code ${postal}. Blk covers HDB blocks only, not condominiums or landed homes.`, tone: 'warn' }
+          : { text: `No HDB block matches “${answer.query}”. Blk covers HDB blocks only: type a block and street, like 440A Clementi Ave 3, or a postal code.`, tone: 'warn' };
     }
     if (answer.kind === 'not-hdb') {
       const [one] = answer.places;
@@ -232,7 +236,7 @@
     {#if answer.kind === 'hits' && (answer.more || answer.others)}
       <li class="more" role="presentation">
         {#if answer.others}Only HDB blocks are listed.{/if}
-        {#if answer.more}More places match. Add the street to narrow it down.{/if}
+        {#if answer.more}More blocks match. Type more to narrow them down.{/if}
       </li>
     {/if}
   </ul>
@@ -325,7 +329,7 @@
     }
   }
 
-  /* A thin line runs along the bottom of the field while OneMap or the block index is being asked. */
+  /* A thin line runs along the bottom of the field while the search or the block index is at work. */
   .progress {
     position: absolute;
     left: 22px;

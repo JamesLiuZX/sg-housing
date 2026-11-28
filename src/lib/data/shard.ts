@@ -109,6 +109,32 @@ export function decodeRing(text: string, unit: number): Ring | null {
   return ring;
 }
 
+/**
+ * A run of numbers written as the rings are: five bits a character, least
+ * significant first, zigzag-encoded when `signed`. For the address list's
+ * columns. Null for anything malformed.
+ */
+export function decodeNumbers(text: string, signed: boolean): number[] | null {
+  const out: number[] = [];
+  let z = 0;
+  let scale = 1;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    const d = c < 128 ? DIGIT[c] : -1;
+    if (d < 0) return null;
+    if (d >= 32) {
+      z += (d - 32) * scale;
+      scale *= 32;
+    } else {
+      z += d * scale;
+      out.push(!signed ? z : z % 2 === 0 ? z / 2 : -(z + 1) / 2);
+      z = 0;
+      scale = 1;
+    }
+  }
+  return scale === 1 ? out : null;
+}
+
 export function signedArea(ring: Ring): number {
   let s = 0;
   for (let i = 0, n = ring.length; i < n; i++) {

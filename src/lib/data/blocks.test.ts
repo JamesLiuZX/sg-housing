@@ -142,10 +142,13 @@ describe('the generated index', () => {
     expect(r.data.neighbours.every((n) => n.gap <= 150)).toBe(true);
   });
 
-  it('carries the licence attribution', async () => {
+  it('carries the licence attribution, naming both datasets the index is built from', async () => {
     serveIndex({ 'manifest.json': realManifest });
     const m = await loadBlockIndexInfo();
-    expect(m.status === 'ok' && m.data.attribution).toMatch(/^Contains information from HDB Existing Building accessed on .+ Singapore Open Data Licence version 1\.0/);
+    expect(m.status === 'ok' && m.data.attribution).toMatch(
+      /^Contains information from HDB Existing Building and HDB Property Information accessed on .+ Singapore Open Data Licence version 1\.0/
+    );
+    expect(m.status === 'ok' && m.data.sources.map((s) => s.id)).toEqual(['d_16b157c52ed637edd6ba1232e026258d', 'd_17f5382f26140b1fdae0ba2ef6239d2f']);
   });
 });
 

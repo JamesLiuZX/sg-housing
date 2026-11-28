@@ -1,13 +1,19 @@
 <script lang="ts">
   import { clock } from '../sg/solar';
-  import { T0, T1, arcPaths, arcScale, arcTrail, hourTicks } from './arc';
+  import { T0, T1, arcPaths, arcScale, arcTrail, dayStretches, hourTicks } from './arc';
   import type { Session } from './session.svelte';
-  import { sunIsUp } from './sunText';
+  import { sunIsUp, sunReadout } from './sunText';
 
   /**
    * The day drawn as the sun's real altitude against the clock, and the
    * control for it. The knob rides the curve. A press sends the sun to that
    * hour on a light spring; once the finger moves, the sun is held under it.
+   *
+   * On the horizon lies the day strip: solid where some room has direct sun,
+   * hatched where a block round the flat keeps the sun out of every room it
+   * would reach (sg/shade.ts). The knob's drop line lands on it, so the moment
+   * reads against the day. A block with no side chosen yet has no flat to
+   * speak of, so there it is left out.
    */
   let { session, compact = false }: { session: Session; compact?: boolean } = $props();
 
@@ -31,6 +37,9 @@
   const ky = $derived(scale.y(session.sun.altitude));
   const up = $derived(sunIsUp(session.sun));
   const trail = $derived(arcTrail(paths.run, session.minutes, { x: kx, y: ky }));
+  const stretches = $derived(session.place && !session.placed ? [] : dayStretches(session.day.sun, session.day.shade, scale));
+  /** The strip's thickness, and how far it sits above the horizon line. */
+  const bar = $derived(compact ? 3.5 : 5);
 
   let pointer: { id: number; x: number; moved: boolean } | null = null;
 
@@ -96,7 +105,7 @@
   aria-valuemin={T0}
   aria-valuemax={T1}
   aria-valuenow={Math.round(session.minutes)}
-  aria-valuetext={clock(session.minutes)}
+  aria-valuetext="{clock(session.minutes)}, sun {sunReadout(session.sun)}"
   onpointerdown={down}
   onpointermove={move}
   onpointerup={release}
@@ -117,6 +126,9 @@
         <clipPath id="{uid}-done">
           <rect x="0" y="0" width={Math.max(0, kx)} {height} />
         </clipPath>
+        <pattern id="{uid}-hatch" width="3.2" height="3.2" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <line class="hatch" x1="0" y1="0" x2="0" y2="3.2" />
+        </pattern>
       </defs>
 
       <!-- Daylight, faintly; the part of it the sun has already crossed, warm. -->
@@ -124,6 +136,14 @@
       <path d={paths.fill} fill="url(#{uid}-warm)" clip-path="url(#{uid}-done)" />
 
       <line class="horizon" x1="0" x2={width} y1={scale.horizon} y2={scale.horizon} />
+      {#each stretches as st (`${st.kind}${st.x0}`)}
+        {#if st.kind === 'sun'}
+          <rect class="lit" x={st.x0} y={scale.horizon - bar - 1} width={st.x1 - st.x0} height={bar} rx={bar / 2} />
+        {:else}
+          <rect class="shaded" x={st.x0} y={scale.horizon - bar - 1} width={st.x1 - st.x0} height={bar} />
+          <rect x={st.x0} y={scale.horizon - bar - 1} width={st.x1 - st.x0} height={bar} fill="url(#{uid}-hatch)" />
+        {/if}
+      {/each}
       {#each ticks as t (t.x)}
         <line class="tick" x1={t.x} x2={t.x} y1={scale.horizon} y2={scale.horizon + (t.label ? 5 : 3)} />
         {#if t.label && !compact}
@@ -179,6 +199,17 @@
   .horizon {
     stroke: var(--line);
     stroke-width: 1;
+  }
+  /* The day strip: sun in the flat, and sun a block keeps out. */
+  .lit {
+    fill: var(--sun);
+  }
+  .shaded {
+    fill: rgb(var(--ink-rgb) / 0.07);
+  }
+  .hatch {
+    stroke: rgb(var(--ink-rgb) / 0.62);
+    stroke-width: 1.1;
   }
   .tick {
     stroke: var(--ink-3);

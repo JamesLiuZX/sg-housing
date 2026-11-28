@@ -148,8 +148,8 @@ export interface RoomSun {
   reach: number;
 }
 
-/** A patch shallower than this is a strip under the sill, not sun in the room. */
-const MEANINGFUL_REACH = 900;
+/** A patch shallower than this is a strip under the sill, not sun in the room, mm. */
+export const MEANINGFUL_REACH = 900;
 
 export function roomSunForDay(plan: Plan, north: number, date: SunDate, step = 5): RoomSun[] {
   const aspects = windowAspects(plan, north);
