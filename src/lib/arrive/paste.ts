@@ -141,7 +141,7 @@ const URL_IN_TEXT = /\b(?:https?:\/\/|www\.)[^\s<>"'()]+|\b(?:[a-z0-9-]+\.)+(?:c
 /**
  * The words of a link's path that might be an address or a flat type, one
  * piece per path segment, with the site's own words and listing ids left out:
- * ".../hdb/4ng-new-generation/225-serangoon-avenue-4/m_2217507" gives
+ * ".../hdb/4ng-new-generation/225-serangoon-avenue-4/m_9000001" gives
  * "4NG NEW GENERATION" and "225 SERANGOON AVENUE 4".
  */
 function pathPieces(url: URL): string[] {

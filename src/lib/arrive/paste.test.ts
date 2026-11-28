@@ -20,70 +20,70 @@ const facts = (l: Listing) => ({
 });
 
 /*
- * The nine listings of docs/03-listing-test.md (18 Nov 2026): each one's link,
- * its headline, and its facts the way its portal prints them. No one's
- * personal details are kept.
+ * Nine listings in the shapes each portal prints them. The blocks are real;
+ * the listing ids and unit numbers are invented, so no link here opens a real
+ * listing and nothing points at a person.
  */
 const NINE: { name: string; url: string; text: string; at: string; want: ReturnType<typeof facts> }[] = [
   {
     name: '01 Ohmyhome, Pasir Ris',
-    url: 'https://ohmyhome.com/en-sg/listing/pasir-ris-street-51/d01dd9405d2d49901151832a8262ae38/',
+    url: 'https://ohmyhome.com/en-sg/listing/pasir-ris-street-51/0123456789abcdef0123456789abcdef/',
     text: '3 Bed HDB for Sale in Pasir Ris Street 51 - 93sqm\nBlk 525B Pasir Ris Street 51\n4-Room · Model A\nFloor level: 11 - 15\nS$828,000\n3 bed · 2 bath · Corner unit',
     at: '525B PASIR RIS ST 51 512525',
     want: { storey: 'storeys 11 to 15', type: '4-room Model A', sqm: 93, asking: 828000 }
   },
   {
     name: '02 HDB Flat Portal, Havelock',
-    url: 'https://homes.hdb.gov.sg/home/resale/30947',
+    url: 'https://homes.hdb.gov.sg/home/resale/24567801',
     text: 'Rare High Floor 3A HDB @ Havelock with Greenery View\n55 HAVELOCK RD\n3-Room\n69 sqm\n11 to 15\n$788,000\nRemaining lease 85 years 6 months',
     at: '55 HAVELOCK RD 161055',
     want: { storey: 'storeys 11 to 15', type: '3-room Model A', sqm: 69, asking: 788000 }
   },
   {
     name: '03 EdgeProp, Serangoon',
-    url: 'https://www.edgeprop.sg/listing/hdb/4ng-new-generation/225-serangoon-avenue-4/m_2217507',
+    url: 'https://www.edgeprop.sg/listing/hdb/4ng-new-generation/225-serangoon-avenue-4/m_9000001',
     text: '225 SERANGOON AVENUE 4\n4-Room New Generation · 94 sqm (1,012 sqft)\nStorey 06\nS$ 599,000\n99 Yrs From 01/03/1985',
     at: '225 SERANGOON AVE 4 550225',
     want: { storey: '#06', type: '4-room New Generation', sqm: 94, asking: 599000 }
   },
   {
     name: '04 HDB Flat Portal, Ghim Moh',
-    url: 'https://homes.hdb.gov.sg/home/resale/43979',
+    url: 'https://homes.hdb.gov.sg/home/resale/24567802',
     text: 'High Floor with Mountain View\n19 GHIM MOH RD\n3-Room\n65 sqm\n11 to 15\n$448,000',
     at: '19 GHIM MOH RD 270019',
     want: { storey: 'storeys 11 to 15', type: '3-room', sqm: 65, asking: 448000 }
   },
   {
     name: '05 EdgeProp, Sembawang',
-    url: 'https://www.edgeprop.sg/listing/hdb/5i/326-sembawang-crescent/m_2200461',
+    url: 'https://www.edgeprop.sg/listing/hdb/5i/326-sembawang-crescent/m_9000002',
     text: '326 SEMBAWANG CRESCENT\n5I · 120 sqm\nMid Floor\nS$ 680,000\n4 bedrooms · 3 bathrooms',
     at: '326 SEMBAWANG CRES 750326',
     want: { storey: 'mid floor', type: '5-room Improved', sqm: 120, asking: 680000 }
   },
   {
     name: '06 EdgeProp, Kim Keat',
-    url: 'https://www.edgeprop.sg/listing/hdb/em-exec-maisonette/254-kim-keat-avenue/m_2223181',
+    url: 'https://www.edgeprop.sg/listing/hdb/em-exec-maisonette/254-kim-keat-avenue/m_9000003',
     text: '254 KIM KEAT AVENUE\nEM (Exec Maisonette) · 146 sqm\nHigh Floor\nS$ 1,135,000',
     at: '254 KIM KEAT AVE 310254',
     want: { storey: 'high floor', type: 'Executive maisonette', sqm: 146, asking: 1135000 }
   },
   {
     name: '07 HDB Flat Portal, Dawson',
-    url: 'https://homes.hdb.gov.sg/home/resale/32548',
+    url: 'https://homes.hdb.gov.sg/home/resale/24567803',
     text: 'Rare High Floor Corner unit\n87 DAWSON RD\n4-Room\n87 sqm\nFloor level: More than 30\n$1,188,888',
     at: '87 DAWSON RD 141087',
     want: { storey: 'above storey 30', type: '4-room', sqm: 87, asking: 1188888 }
   },
   {
     name: '08 HDB Flat Portal, Punggol',
-    url: 'https://homes.hdb.gov.sg/home/resale/42330',
+    url: 'https://homes.hdb.gov.sg/home/resale/24567804',
     text: 'High floor and nice layout\n422B NORTHSHORE DR\n4-Room\n93 sqm\n6 to 10\n$820,000',
     at: '422B NORTHSHORE DR 822422',
     want: { storey: 'storeys 6 to 10', type: '4-room', sqm: 93, asking: 820000 }
   },
   {
     name: '09 EdgeProp, Ang Mo Kio',
-    url: 'https://www.edgeprop.sg/listing/hdb/jumbo/418-ang-mo-kio-avenue-10/m_2311013',
+    url: 'https://www.edgeprop.sg/listing/hdb/jumbo/418-ang-mo-kio-avenue-10/m_9000004',
     text: '418 ANG MO KIO AVENUE 10\nJumbo · 176 sqm\nStorey 10\nS$ 1,299,000\nNorth-South facing, ~$200k renovation in 2019',
     at: '418 ANG MO KIO AVE 10 560418',
     want: { storey: '#10', type: 'Jumbo (two flats joined)', sqm: 176, asking: 1299000 }
@@ -198,8 +198,8 @@ describe('messy listings as people forward them', () => {
   });
 
   it.each([
-    ['Blk 418 AMK Ave 10, #10-1061', '418 ANG MO KIO AVE 10 560418', '#10'],
-    ['blk418 ang mo kio ave10 #10-1061', '418 ANG MO KIO AVE 10 560418', '#10'],
+    ['Blk 418 AMK Ave 10, #10-123', '418 ANG MO KIO AVE 10 560418', '#10'],
+    ['blk418 ang mo kio ave10 #10-123', '418 ANG MO KIO AVE 10 560418', '#10'],
     ['BLOCK 525B PASIR RIS STREET 51 SINGAPORE 512525', '525B PASIR RIS ST 51 512525', null],
     ['525b pasir ris st 51', '525B PASIR RIS ST 51 512525', null],
     ['Pasir Ris St 51 Blk 525B, 12th floor', '525B PASIR RIS ST 51 512525', '#12'],
@@ -413,7 +413,7 @@ describe('what counts as a listing', () => {
   });
 
   it('is a listing with a link or any fact', () => {
-    expect(isListing(readListing('https://homes.hdb.gov.sg/home/resale/30947'))).toBe(true);
+    expect(isListing(readListing('https://homes.hdb.gov.sg/home/resale/24567801'))).toBe(true);
     expect(isListing(readListing('440A Clementi Ave 3 #25-123'))).toBe(true);
     expect(isListing(readListing('440A Clementi Ave 3, 4-room, $900k'))).toBe(true);
   });

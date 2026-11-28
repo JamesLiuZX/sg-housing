@@ -38,14 +38,14 @@ export function registerLink(registration?: string | null): string {
 
 /** One salesperson as the register has them. */
 export interface Salesperson {
-  /** As registered, e.g. "TAN GEOK HOON (MONICA)". */
+  /** As registered, e.g. "SAMPLE TAN AH KOW". */
   name: string;
-  /** "R015028F"; some begin with P. */
+  /** "R900001A"; some begin with P. */
   registration: string;
   /** ISO dates, "2011-01-01"; empty if the register does not say. */
   start: string;
   end: string;
-  /** The estate agency, as registered, and its licence number ("L3006213G"). */
+  /** The estate agency, as registered, and its licence number ("L9000001A"). */
   agency: string;
   licence: string;
 }
