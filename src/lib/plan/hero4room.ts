@@ -1,11 +1,17 @@
 import type { Plan } from './types';
 
 /**
- * A typical 4-room flat of the current BTO generation, about 93 m².
+ * A typical 4-room BTO flat of the 2000s and 2010s, about 93 m².
  * This is an original drawing of a common arrangement, not a copy of any
  * HDB plan: three bedrooms along the main facade, living and dining down
  * one side, kitchen and service yard on the service facade, household
  * shelter beside the entrance.
+ *
+ * Checked against the plan of a real 4-room Model A of 2014 (12.4 by 8.5 m):
+ * the room widths along the facade agree within 50 to 205 mm and so does the
+ * area, but there bedrooms 2 and 3 stand a metre forward and are 0.7 m deeper,
+ * and the shelter and kitchen sit mid-plan. That arrangement would be a layout
+ * of its own: this one's frame is fixed by the tests and the demo that use it.
  */
 export const hero4room: Plan = {
   id: 'bto-4room-93',

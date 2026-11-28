@@ -899,7 +899,8 @@ function doorOf(site: Site, room: Room): Pt {
  */
 function bathrooms(site: Site): void {
   for (const room of site.plan.rooms) {
-    if (roomKind(room) !== 'bath' || site.has('wc', room)) continue;
+    // A bathroom whose layout lists its WC or its basin is fitted as the layout has it: in a 1970s flat the bath has a basin and the WC is a room of its own.
+    if (roomKind(room) !== 'bath' || site.has('wc', room) || site.has('vanity', room)) continue;
     const door = doorOf(site, room);
     const wet = (o: Opening) => (o.type === 'window' && (o.sill ?? 0) >= 1200 ? null : 100);
     const wcs: { it: Item; score: number }[] = [];

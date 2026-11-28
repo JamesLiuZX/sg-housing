@@ -7,7 +7,8 @@ import { templateById, templates, type Candidate, type Template } from '../plan/
 import type { Plan, Wall } from '../plan/types';
 import { dayPath, roomSunForDay, roomsLitNow, sunAt, sunTimes, type RoomSun, type SunDate } from '../sg/solar';
 import { T0, T1 } from './arc';
-import { candidateFor, flatOptions, ok, salesAt, storeysOf, usualOption, usualStorey, type FlatOption } from './place';
+import { layoutFor } from './candidates';
+import { flatOptions, ok, salesAt, storeysOf, usualOption, usualStorey, type FlatOption } from './place';
 import { facingOf, sunSummary } from './sunText';
 
 /**
@@ -93,11 +94,18 @@ export class Session {
   neighbourStoreys = $state.raw<Record<string, number>>({});
   storey = $state(1);
   /** The side of the block the living room faces, and where along it the flat sits, 0 to 1. */
-  facade = $state.raw<Facade | null>(null);
+  #side = $state.raw<Facade | null>(null);
   along = $state(0.5);
   /** The flat type chosen, and the typical layout standing in for it. */
   option = $state.raw<FlatOption | null>(null);
   candidate = $state.raw<Candidate | null>(null);
+  /** Why no layout stands in for the chosen type, when Blk cannot draw it: then there is no way in. */
+  missing = $state<string | null>(null);
+
+  /** The side tapped, kept while a type with no layout is chosen but not offered, so nothing can be entered. */
+  get facade(): Facade | null {
+    return this.missing ? null : this.#side;
+  }
   mirrored = $state(false);
 
   readonly block: Block | null = $derived(ok(this.place?.block));
@@ -166,7 +174,7 @@ export class Session {
     const options = this.options;
     const asked = want.type ? (options.find((o) => o.flatType === want.type) ?? { flatType: want.type }) : null;
     this.mirrored = !!want.mirrored;
-    this.facade = want.side != null ? facadeFacing(this.sides, want.side) : null;
+    this.#side = want.side != null ? facadeFacing(this.sides, want.side) : null;
     this.along = 0.5;
     this.chooseFlat(asked ?? usualOption(lookup, options));
   }
@@ -177,7 +185,8 @@ export class Session {
     this.neighbourStoreys = {};
     this.option = null;
     this.candidate = null;
-    this.facade = null;
+    this.missing = null;
+    this.#side = null;
     this.mirrored = false;
     this.bearing = TYPICAL.plan.north;
     this.wall = null;
@@ -193,14 +202,16 @@ export class Session {
   }
 
   chooseSide(facade: Facade | null, along = 0.5): void {
-    this.facade = facade;
+    this.#side = facade;
     this.along = Math.min(1, Math.max(0, along));
     this.orient();
   }
 
   chooseFlat(option: FlatOption): void {
     this.option = option;
-    this.candidate = candidateFor(option, this.place);
+    const layout = layoutFor(option, this.place);
+    this.candidate = layout.candidate;
+    this.missing = layout.missing;
     this.orient();
   }
 

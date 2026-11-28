@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pointInPoly } from '../plan/geometry';
+import { clearAreaSqm, pointInPoly } from '../plan/geometry';
 import { hero4room } from '../plan/hero4room';
 import { mirror } from '../plan/mirror';
 import { templates } from '../plan/templates';
@@ -136,13 +136,17 @@ describe('fittings a layout leaves out', () => {
       const bare = strip(plan, ['washer', 'shoeCabinet', 'wc', 'vanity', 'showerScreen', 'counter', 'fridge']);
       const got = deriveFixtures(bare);
       const count = (kind: string) => got.filter((it) => it.kind === kind).length;
-      const yard = bare.rooms.find((r) => roomKind(r) === 'yard')!;
+      // The washer goes in the service yard, or in the kitchen of a flat that has none (a 1970s flat has a utility room).
+      const yard = bare.rooms.find((r) => roomKind(r) === 'yard') ?? bare.rooms.find((r) => roomKind(r) === 'kitchen')!;
       expect(got.filter((it) => it.kind === 'washer' && inRoom(bare, it, yard.id))).toHaveLength(1);
       expect(count('shoeCabinet')).toBe(1);
       const baths = bare.rooms.filter((r) => roomKind(r) === 'bath');
       for (const r of baths) {
         expect(got.filter((it) => it.kind === 'wc' && inRoom(bare, it, r.id)), r.id).toHaveLength(1);
-        expect(got.filter((it) => it.kind === 'vanity' && inRoom(bare, it, r.id)), r.id).toHaveLength(1);
+        // A basin beside the WC wherever there is room for both; the WC and the bath of a 1970s flat (1.3 and 1.8 m²) have none.
+        const basins = got.filter((it) => it.kind === 'vanity' && inRoom(bare, it, r.id)).length;
+        if (clearAreaSqm(bare, r) >= 2.4) expect(basins, r.id).toBe(1);
+        else expect(basins, r.id).toBeLessThanOrEqual(1);
       }
       const kitchen = bare.rooms.find((r) => roomKind(r) === 'kitchen')!;
       const counters = got.filter((it) => it.kind === 'counter' && inRoom(bare, it, kitchen.id));

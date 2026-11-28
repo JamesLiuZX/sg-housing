@@ -477,7 +477,8 @@ export function validatePlan(plan: Plan, options: ValidateOptions = {}): Issue[]
       continue;
     }
     const beyond = inL ? right : left;
-    if (inFlat(beyond)) warn('window-indoors', o.id, `Window ${o.id} looks into the flat, not out of it; the sun study will treat it as an outside window.`);
+    // A balcony is open to the air, so a window onto one still looks out.
+    if (inFlat(beyond) && !/balcony/i.test(roomAt(beyond)?.name ?? '')) warn('window-indoors', o.id, `Window ${o.id} looks into the flat, not out of it; the sun study will treat it as an outside window.`);
   }
 
   // ── Slabs, the entrance and the entry point ──

@@ -7,12 +7,14 @@
    * how honest the stand-in is. A layout drawn for this type and size is
    * "Typical layout"; anything less is "Closest typical layout", with the
    * reason a tap away. Mirror flips the flat, as its twin across the party
-   * wall is built.
+   * wall is built. A type Blk cannot draw yet says so and what it would take,
+   * and offers no stand-in to go into.
    */
   let { session }: { session: Session } = $props();
 
   const options = $derived(session.options);
   const candidate = $derived(session.candidate);
+  const missing = $derived(session.missing);
   const good = $derived(candidate?.fit === 'good');
   let why = $state(false);
   let chips = $state<HTMLElement>();
@@ -62,7 +64,9 @@
 
   <div class="row">
     <p class="fit">
-      {#if good}
+      {#if missing}
+        <strong>Blk has no layout for this flat type yet.</strong> {missing}
+      {:else if good}
         <strong>Typical layout</strong> for this flat type, not this block's own floor plan.
       {:else if candidate}
         <button class="why" aria-expanded={why} onclick={() => (why = !why)}>
@@ -71,14 +75,16 @@
         </button>, not this block's own floor plan.
       {/if}
     </p>
-    <button class="mirror" aria-pressed={session.mirrored} class:on={session.mirrored} onclick={() => session.setMirrored(!session.mirrored)}>
-      <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
-        <path class="l" d="M8.2 4H3.5v12h4.7v-4.6" />
-        <path class="r" d="M11.8 4h4.7v12h-4.7v-4.6" />
-        <path class="axis" d="M10 2.5v15" />
-      </svg>
-      Mirror
-    </button>
+    {#if !missing}
+      <button class="mirror" aria-pressed={session.mirrored} class:on={session.mirrored} onclick={() => session.setMirrored(!session.mirrored)}>
+        <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+          <path class="l" d="M8.2 4H3.5v12h4.7v-4.6" />
+          <path class="r" d="M11.8 4h4.7v12h-4.7v-4.6" />
+          <path class="axis" d="M10 2.5v15" />
+        </svg>
+        Mirror
+      </button>
+    {/if}
   </div>
   {#if why && candidate && !good}
     <p class="reason">{candidate.reason}</p>
