@@ -4,6 +4,7 @@
   import { forecastAt, LIVE_SOURCES, loadForecast, sgClock, sgNow, weatherWords, type ForecastFeed } from '../data';
   import { clock } from '../sg/solar';
   import { T0, T1 } from './arc';
+  import { dayWords } from './format';
   import { ms } from './motion';
   import type { Session } from './session.svelte';
   import Source from './Source.svelte';
@@ -25,8 +26,8 @@
    */
   let { session }: { session: Session } = $props();
 
-  /** "28 Nov": the day a two-hour forecast is for, its year plain from the clock. */
-  const dayOf = (t: number) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Singapore' });
+  /** "28 Nov": the day in Singapore a two-hour forecast is for, its year plain from the clock. */
+  const dayOf = (t: number) => dayWords(t, { sg: true, year: false });
   /** The forecast is asked again after this long while the model shows now. */
   const FORECAST_EVERY_MS = 5 * 60_000;
 

@@ -5,23 +5,25 @@
   import { roomWords } from '../../sg/outlook';
   import { NEAR } from '../../sg/shade';
   import { clock, sunTimes } from '../../sg/solar';
-  import { MONTHS, MONTHS_LONG, clockRange, shortName } from '../format';
+  import { MONTHS, MONTHS_LONG, clockRange, dayWords, joinList, shortName } from '../format';
   import { ms } from '../motion';
   import type { Session } from '../session.svelte';
   import Source from '../Source.svelte';
-  import { buildingName, duration, windowedRooms, yearFindings } from '../sunText';
+  import { blockerName, corridorCounted, duration, windowedRooms, yearFindings } from '../sunText';
 
   /**
    * Sun through the year. One drawing for one room: the months down the
    * side, the hours of the day across, and on each month's row the day's
    * daylight, the stretch of it with direct sun in the room, and the stretch
-   * a block round the flat keeps out, hatched as on the Sun panel's day strip.
+   * a block round the flat, or the corridor above, keeps out, hatched as on
+   * the Sun panel's day strip.
    * Under it, three plain findings (the room's season, what shades it, and
    * when to view the flat) and the two moments the last one names, each of
    * which the model can be sent to. A screen reader gets the year as a table.
    *
    * Everything here is worked out on the device (sg/shade.ts) from the
-   * flat's place in its block and the records of the blocks round it.
+   * flat's place in its block, the records of the blocks round it, and the
+   * corridor of the storey above over windows that open onto the corridor.
    */
   // The model is reached through the session: a moment shown here is the Sun lens's to show.
   let { session }: { session: Session; viewer: Viewer | null } = $props();
@@ -31,7 +33,7 @@
   /** When the block's property record, which gives the storeys, was read. */
   const read = $derived.by(() => {
     const f = session.place?.facts;
-    return f?.status === 'ok' ? new Date(f.fetchedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+    return f?.status === 'ok' ? dayWords(f.fetchedAt) : '';
   });
   /** A viewing is this month. */
   const NOW = new Date().getMonth();
@@ -43,6 +45,15 @@
   const days = $derived(year.map((d) => d.rooms.find((r) => r.room === room?.id) ?? null));
   const found = $derived(room ? yearFindings(session.plan, session.shade, year, room.id, NOW) : null);
   const daylight = $derived(year.map((d) => sunTimes(d.date)));
+  /** What the drawing is worked out from, the corridor above among it where a window opens onto one, and what it leaves out. */
+  const method = $derived.by(() => {
+    const corridor = corridorCounted(session.shade);
+    const from = "Worked out on the 21st of each month from the sun's path over Singapore";
+    if (!session.placed) return `${from}, for a typical flat on its own${corridor ? `, with ${corridor}` : ''}. Choose a block to count the blocks round it.`;
+    const counted = [`this flat on storey ${session.storey} on the side you chose`, 'the HDB buildings within 150 m in the same postal sector at their recorded heights'];
+    if (corridor) counted.push(corridor);
+    return `${from}, ${joinList(counted)}. Not counted: trees, buildings that are not HDB's, air-con ledges, and the block's own ledges and fins within ${NEAR} m of the flat, where the typical layout stands in for the real one.`;
+  });
 
   // ── The drawing ──
   /** The hours drawn: half past six in the morning to half past seven at night, all of the daylight here. */
@@ -76,7 +87,7 @@
   function said(i: number): { sun: string; lost: string } {
     const d = days[i];
     const sun = d && d.spans.length ? d.spans.map(([a, b]) => clockRange(a, b)).join(', ') + `, ${duration(d.minutes)}` : 'none';
-    const lost = d && d.shaded.length ? d.shaded.map((s) => `${buildingName(s.by)}, ${clockRange(s.from, s.to)}`).join('; ') : 'nothing';
+    const lost = d && d.shaded.length ? d.shaded.map((s) => `${blockerName(s.by)}, ${clockRange(s.from, s.to)}`).join('; ') : 'nothing';
     return { sun, lost };
   }
 </script>
@@ -164,16 +175,7 @@
     </div>
   {/if}
 
-  <p class="method">
-    {#if session.placed}
-      Worked out on the 21st of each month from the sun's path over Singapore, this flat on storey {session.storey} on the side you chose, and the HDB
-      buildings within 150 m in the same postal sector at their recorded heights. Not counted: trees, buildings that are not HDB's, and the block's own ledges and fins within
-      {NEAR} m of the flat, where the typical layout stands in for the real one.
-    {:else}
-      Worked out on the 21st of each month from the sun's path over Singapore, for a typical flat on its own. Choose a block to count the blocks round
-      it.
-    {/if}
-  </p>
+  <p class="method">{method}</p>
   {#if session.placed}
     <Source by="HDB" via="data.gov.sg" href={FOOTPRINTS} note="footprints, HDB Existing Building" />
     <Source by="HDB" via="data.gov.sg" href={PROPERTY_SOURCE.url} asOf={read ? `read ${read}` : undefined} note="storeys, {PROPERTY_SOURCE.name}" />

@@ -35,6 +35,7 @@ export function shortName(name: string): string {
 }
 
 export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
+
 export const MONTHS_LONG = [
   'January',
   'February',
@@ -49,3 +50,23 @@ export const MONTHS_LONG = [
   'November',
   'December'
 ] as const;
+
+/** Singapore's clocks: eight hours ahead of UTC all year, with no summer time. */
+const SG_AHEAD_MS = 8 * 3_600_000;
+
+/**
+ * A day as Blk writes it, "21 Sep 2026", or "21 Sep" without the year: the
+ * month always from MONTHS, the way a resale month is written ("Sep 2026"),
+ * where a browser's own en-GB or en-SG dates say "Sept", and not every
+ * browser alike. With `sg` the day is Singapore's, for a moment a Singapore
+ * feed gives; else it is the device's own, as when it read a record.
+ * Empty for a time that cannot be read.
+ */
+export function dayWords(at: number | string, { sg = false, year = true }: { sg?: boolean; year?: boolean } = {}): string {
+  const ms = typeof at === 'number' ? at : Date.parse(at);
+  if (!Number.isFinite(ms)) return '';
+  const d = new Date(sg ? ms + SG_AHEAD_MS : ms);
+  const day = sg ? d.getUTCDate() : d.getDate();
+  const month = MONTHS[sg ? d.getUTCMonth() : d.getMonth()];
+  return year ? `${day} ${month} ${sg ? d.getUTCFullYear() : d.getFullYear()}` : `${day} ${month}`;
+}

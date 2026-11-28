@@ -21,6 +21,7 @@
  * exported for the tests, which hold them to saved real answers.
  */
 
+import { dayWords } from '../ui/format';
 import { getDataset, getJson, unavailable, untilAborted } from './http';
 import { localFrame } from './shard';
 import type { Result } from './types';
@@ -60,9 +61,9 @@ export function sgClock(ms: number): string {
   return `${h % 12 === 0 ? 12 : h % 12}:${String(m % 60).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
 }
 
-/** A day as Singapore writes it: "25 Nov 2026". */
+/** A day as Singapore's clocks have it, as Blk writes a day: "25 Nov 2026", "21 Sep 2026". */
 export function sgDay(ms: number): string {
-  return new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Singapore' });
+  return dayWords(ms, { sg: true });
 }
 
 /** Today in Singapore: the minutes of the day and the month (0 to 11). */

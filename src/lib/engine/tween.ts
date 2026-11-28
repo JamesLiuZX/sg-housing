@@ -32,8 +32,17 @@ export class Tweens {
     return this.jobs.some((j) => j.tag === tag);
   }
 
-  run(tag: string, dur: number, fn: (k: number) => void, opts: { ease?: Ease; delay?: number } = {}): Promise<void> {
+  /**
+   * Runs `fn` from 0 to 1 over `dur` seconds, eased, in place of any job with
+   * the same tag. With `now`, as for a person who has asked for less motion,
+   * there is no tween: `fn` is given its end at once, and the promise resolves.
+   */
+  run(tag: string, dur: number, fn: (k: number) => void, opts: { ease?: Ease; delay?: number; now?: boolean } = {}): Promise<void> {
     this.kill(tag);
+    if (opts.now) {
+      fn(1);
+      return Promise.resolve();
+    }
     return new Promise((resolve) => {
       this.jobs.push({ tag, elapsed: 0, delay: opts.delay ?? 0, dur, ease: opts.ease ?? ease.inOut, fn, resolve });
     });

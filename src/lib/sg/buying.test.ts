@@ -23,6 +23,7 @@ import {
   sourceDate,
   SOURCES,
   straightKm,
+  type ReadSource,
   type Source
 } from './buying';
 
@@ -48,15 +49,21 @@ describe('the sources', () => {
 
   it('rest every figure on a page that was read: only HDB pages drawn in the browser, and its enquiries, are unchecked', () => {
     const unchecked = all.filter(([, s]) => !checked(s)).map(([id]) => id);
-    expect(unchecked.sort()).toEqual(['afterBuying', 'eip', 'eipCheck', 'hdbLoan', 'phgDistance', 'phgFamilies', 'phgSingles']);
-    for (const id of ['cpfUse', 'cpf95', 'phg', 'phgGuide', 'resaleTerms', 'classes'] as const) expect(checked(SOURCES[id]), id).toBe(true);
+    expect(unchecked.sort()).toEqual(['afterBuying', 'eip', 'eipCheck', 'phgDistance', 'phgFamilies', 'phgSingles']);
+    for (const id of ['cpfUse', 'cpf95', 'phg', 'phgGuide', 'resaleTerms', 'classes', 'hdbLoan'] as const) expect(checked(SOURCES[id]), id).toBe(true);
   });
 
-  it('say how fresh they are, or that they could not be read', () => {
+  it('say how fresh a page that was read is, and write a source line for no other', () => {
     expect(sourceDate(SOURCES.cpfUse)).toBe('updated 26 May · read 28 Nov 2026');
     expect(sourceDate({ ...SOURCES.cpfUse, updated: '25 Mar 2025' })).toBe('updated 25 Mar 2025 · read 28 Nov 2026');
     expect(sourceDate(SOURCES.cpfCalculator)).toBe('read 28 Nov 2026');
-    expect(sourceDate(SOURCES.hdbLoan)).toBe('not readable by Blk on 28 Nov 2026');
+    // HDB's loan page, opened on the day: no date of its own.
+    expect(sourceDate(SOURCES.hdbLoan)).toBe('read 28 Nov 2026');
+    for (const [id, s] of all) if (checked(s)) expect(sourceDate(s), id).toMatch(/^(updated .+ · )?read 28 Nov 2026$/);
+    // A page Blk could not read cannot be given a source line at all: the type keeps it out (npm run check).
+    // @ts-expect-error `read` is null
+    const unread: ReadSource = SOURCES.eip;
+    expect(checked(unread)).toBe(false);
   });
 });
 

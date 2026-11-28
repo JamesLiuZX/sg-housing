@@ -630,19 +630,24 @@ const KIND_TONE: Record<Exclude<WallKind, 'parapet'>, Tone> = { external: 'no', 
 
 /**
  * The key for this flat: only the colours its walls are painted in, and,
- * when it has no household shelter, a line saying why there is none (or, for
- * a newer block shown with an older layout, that the flat itself has one).
+ * when the layout has no household shelter, a line saying what that means
+ * for the flat. HDB's page says only that it has built one into every flat
+ * since 1996: so a block completed since has one, a block completed before
+ * may not, and with no year the line says no more than HDB does.
  */
 export function legendFor(plan: Plan, age: FlatAge = flatAge()): { keys: LegendKey[]; note: string | null } {
   const tones = new Set(plan.walls.filter((w) => w.kind !== 'parapet').map((w) => (w.kind === 'partition' && w.wet ? 'wet' : KIND_TONE[w.kind as Exclude<WallKind, 'parapet'>])));
   const keys = LEGEND.filter((k) => tones.has(k.tone));
   if (tones.has('shelter')) return { keys, note: null };
-  const newer = age.completed !== null && age.completed >= SHELTERS_FROM;
+  const c = age.completed;
   return {
     keys,
-    note: newer
-      ? `This layout has no household shelter; a flat in a block completed in ${age.completed} has one.`
-      : 'No household shelter: HDB has built one into every flat since 1996.'
+    note:
+      c === null
+        ? `This layout has no household shelter. HDB has built one into every flat since ${SHELTERS_FROM}.`
+        : c >= SHELTERS_FROM
+          ? `This layout has no household shelter; a flat in a block completed in ${c} has one.`
+          : `This block was completed in ${c}, before HDB began building a household shelter into every flat in ${SHELTERS_FROM}, so its flats may have none.`
   };
 }
 

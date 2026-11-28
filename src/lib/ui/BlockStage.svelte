@@ -4,6 +4,7 @@
   import BlockOutline from './BlockOutline.svelte';
   import Disclosure from './Disclosure.svelte';
   import FlatChooser from './FlatChooser.svelte';
+  import { dayWords } from './format';
   import MapCredit from './MapCredit.svelte';
   import { nearby } from './nearby.svelte';
   import NearbyPins from './NearbyPins.svelte';
@@ -67,7 +68,7 @@
   /** When HDB's property record was read, for its Source line. */
   const read = $derived.by(() => {
     const f = session.place?.facts;
-    return f?.status === 'ok' ? new Date(f.fetchedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+    return f?.status === 'ok' ? dayWords(f.fetchedAt) : '';
   });
   /** The property record did not load (or has no entry for the block): the height drawn is a stand-in, and the band says so. */
   const record = $derived(session.place?.facts ?? null);

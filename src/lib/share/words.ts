@@ -1,10 +1,11 @@
 import type { Wall } from '../plan/types';
 import { CAVEAT, flatAge, OLDER_NOTE, verdictFor, wallPlace } from '../sg/rules';
+import { isCorridorAbove } from '../sg/shade';
 import { clock } from '../sg/solar';
 import { MONTHS_LONG, clockRange, joinList } from '../ui/format';
 import { roadName, typeWords } from '../ui/place';
 import type { Session } from '../ui/session.svelte';
-import { buildingName } from '../ui/sunText';
+import { blockerName } from '../ui/sunText';
 
 /**
  * What Blk says when a flat is sent: the caption under the picture, and the
@@ -67,6 +68,18 @@ function capital(s: string): string {
   return s ? s[0].toUpperCase() + s.slice(1) : s;
 }
 
+/** A time range as clockRange writes it: "1:40 – 4:25 pm", "11:20 am – 1:05 pm". */
+const RANGE = /\b(\d{1,2}:\d{2})( [ap]m)? – (\d{1,2}:\d{2}) ([ap]m)\b/g;
+
+/**
+ * Each time range in a message held on one line with no-break spaces, so a
+ * chat never breaks "1:40" from "– 4:25 pm". Only the spaces inside a range
+ * change: the words round it are left as they are.
+ */
+export function rangesHeld(text: string): string {
+  return text.replace(RANGE, (_, a: string, half: string | undefined, b: string, half2: string) => `${a}${half ? ` ${half.trim()}` : ''} – ${b} ${half2}`);
+}
+
 /** A room as a sentence names it: "the living room", "the master bedroom", "bedroom 2". */
 function roomWords(name: string): string {
   // WC stays an abbreviation in a sentence: "the WC", "the bath/WC 2".
@@ -104,7 +117,10 @@ function layoutWords(session: Session): string {
 /**
  * The chosen day for the living room (or the first room the sun reaches),
  * for a message: "In June the living room gets direct afternoon sun
- * 1:20 – 4:25 pm, then Blk 440B shades it."
+ * 1:20 – 4:25 pm, then Blk 440B shades it." A living room the corridor above
+ * keeps all sun out of that day is said to be shaded by it, in this layout:
+ * "In December no direct sun comes into the living room, which the corridor
+ * above shades in this layout; bedroom 1 gets ..."
  */
 export function sunDayWords(session: Session): string {
   const month = MONTHS_LONG[session.month];
@@ -114,7 +130,9 @@ export function sunDayWords(session: Session): string {
   const living = plan.rooms.find((r) => /living/i.test(r.name));
   const order = [...(living ? [living] : []), ...plan.rooms.filter((r) => r !== living)];
   const lit = order.find((r) => (byRoom.get(r.id)?.spans.length ?? 0) > 0);
-  if (!lit) return `In ${month} no direct sun comes into any room.`;
+  // The corridor above, when it keeps sun out of the living room this day.
+  const above = living ? byRoom.get(living.id)?.shaded.find((s) => isCorridorAbove(s.by))?.by : undefined;
+  if (!lit) return above ? `In ${month} no direct sun comes into any room: ${blockerName(above)} shades the living room in this layout.` : `In ${month} no direct sun comes into any room.`;
   const rd = byRoom.get(lit.id)!;
   const spans = rd.spans;
   const all = spans.reduce((s, [a, b]) => s + (b - a), 0);
@@ -122,9 +140,10 @@ export function sunDayWords(session: Session): string {
   const part = morning >= 0.8 * all ? 'morning ' : morning <= 0.2 * all ? 'afternoon ' : '';
   const last = spans[spans.length - 1][1];
   const after = rd.shaded.find((s) => s.from === last);
-  const by = after ? `, then ${buildingName(after.by)}${after.by.known ? '' : ' (its height estimated)'} shades it` : '';
+  const by = after ? `, then ${blockerName(after.by)}${isCorridorAbove(after.by) || after.by.known ? '' : ' (its height estimated)'} shades it` : '';
   const when = joinList(spans.slice(0, 3).map(([a, b]) => clockRange(a, b)));
-  const none = living && lit !== living ? `no direct sun comes into the living room; ${roomWords(lit.name)} gets` : `${roomWords(lit.name)} gets`;
+  const shut = above ? `, which ${blockerName(above)} shades in this layout` : '';
+  const none = living && lit !== living ? `no direct sun comes into the living room${shut}; ${roomWords(lit.name)} gets` : `${roomWords(lit.name)} gets`;
   return `In ${month} ${none} direct ${part}sun ${when}${by}.`;
 }
 
@@ -238,5 +257,5 @@ export function messageFor(session: Session, url: string): string {
   } else {
     what = spaceWords(session, true);
   }
-  return `${who} ${what} See it: ${url}`;
+  return `${who} ${rangesHeld(what)} See it: ${url}`;
 }

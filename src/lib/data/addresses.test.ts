@@ -159,6 +159,17 @@ describe('loadAddresses and addressOfPostal', () => {
     expect(await addressOfPostal('121440')).toMatchObject({ status: 'ok' });
   });
 
+  it('asks for nothing from a page opened from disk, and fails soft as a refused request does', async () => {
+    // The single-file build opened as a file: the list beside it is a file: address, which a browser will not fetch.
+    vi.stubGlobal('location', new URL('file:///Users/someone/Downloads/blk/index.html'));
+    configureBlocks({ baseUrl: null });
+    const calls = serve();
+    expect(await loadAddresses()).toMatchObject({ status: 'unavailable', service: 'blocks', reason: 'network' });
+    // Not kept: asked again, it answers the same, still without a request.
+    expect(await addressOfPostal('121440')).toMatchObject({ status: 'unavailable', service: 'blocks', reason: 'network' });
+    expect(calls).toHaveLength(0);
+  });
+
   it('says a page that is not the list (a dev server, a captive portal) is a bad response', async () => {
     serve(() => new Response('<!doctype html><p>Sign in to the Wi-Fi', { status: 200 }));
     expect(await loadAddresses()).toMatchObject({ status: 'unavailable', service: 'blocks', reason: 'bad-response' });

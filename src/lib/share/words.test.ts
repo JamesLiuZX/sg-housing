@@ -3,7 +3,8 @@ import { lookupDemo } from '../data/demo';
 import { templates } from '../plan/templates';
 import { verdictFor, wallPlace } from '../sg/rules';
 import { Session } from '../ui/session.svelte';
-import { captionFor, compassWords, messageFor, placeName, sunDayWords, wallWords } from './words';
+import { telegramUrl, whatsappUrl, withoutLink } from './send';
+import { captionFor, compassWords, messageFor, placeName, rangesHeld, sunDayWords, wallWords } from './words';
 
 const URL_ = 'https://blk.example/?postal=121440';
 
@@ -21,7 +22,7 @@ describe('the message that goes with the link', () => {
     const s = demoFlat();
     s.lens = 'sun';
     expect(messageFor(s, URL_)).toBe(
-      `Blk 440A Clementi Ave 3, storey 25, 3-room. In a typical layout of this flat type, in June the living room gets direct afternoon sun 1:20 – 4:25 pm, then Blk 440B shades it. See it: ${URL_}`
+      `Blk 440A Clementi Ave 3, storey 25, 3-room. In a typical layout of this flat type, in June the living room gets direct afternoon sun 1:20 – 4:25 pm, then Blk 440B shades it. See it: ${URL_}`
     );
   });
 
@@ -97,6 +98,32 @@ describe('the message that goes with the link', () => {
     expect(messageFor(s, URL_)).toBe(`A typical 4-room BTO flat, 93 m². Furnished. The living room faces west-north-west (295°). See it: ${URL_}`);
     s.lens = 'sun';
     expect(messageFor(s, URL_)).toMatch(/^A typical 4-room BTO flat, 93 m²; the living room faces west-north-west \(\d+°\)\. In June the living room gets direct afternoon sun /);
+  });
+
+  it('keeps each time range on one line, and nothing else changed', () => {
+    expect(rangesHeld('sun 1:40 – 4:25 pm, then')).toBe('sun 1:40 – 4:25 pm, then');
+    expect(rangesHeld('11:20 am – 1:05 pm and 3:10 – 5:00 pm.')).toBe('11:20 am – 1:05 pm and 3:10 – 5:00 pm.');
+    // A time on its own, and words, are left as they are.
+    expect(rangesHeld('From about 1:40 pm in June – up to 3 h a day.')).toBe('From about 1:40 pm in June – up to 3 h a day.');
+    const s = demoFlat();
+    s.lens = 'sun';
+    const m = messageFor(s, URL_);
+    expect(m).toContain('1:20 – 4:25 pm');
+    // Read back as a person reads it, the message is the sun lens's sentence, word for word.
+    expect(m.replace(/ /g, ' ')).toContain(sunDayWords(s).slice(3));
+  });
+
+  it('reaches WhatsApp and Telegram exactly as written, no-break spaces and all', () => {
+    const s = demoFlat();
+    s.lens = 'sun';
+    const m = messageFor(s, URL_);
+    expect(new URL(whatsappUrl(m)).searchParams.get('text')).toBe(m);
+    const tg = new URL(telegramUrl(URL_, withoutLink(m, URL_)));
+    expect(tg.searchParams.get('url')).toBe(URL_);
+    expect(tg.searchParams.get('text')).toBe(m.slice(0, m.indexOf(' See it:')));
+    expect(tg.searchParams.get('text')).toContain('1:20 – 4:25 pm');
+    // The no-break space travels as its own character, never as a plain space or a "+".
+    expect(whatsappUrl(m)).toContain('1%3A20%C2%A0%E2%80%93%C2%A04%3A25%C2%A0pm');
   });
 
   it('always ends with the link, so a chat can unfurl it', () => {

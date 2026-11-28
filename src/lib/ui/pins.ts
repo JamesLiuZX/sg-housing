@@ -1,9 +1,11 @@
 import { clearAreaSqm, clearPoly, frameOf, pointInPoly, wallOnEdge } from '../plan/geometry';
 import type { Plan, Pt, Room, Wall } from '../plan/types';
+import { isCorridorAbove, onCorridor, type RoomDay } from '../sg/shade';
 import type { RoomSun } from '../sg/solar';
 import { PIN_PARTITION, joinedNames, verdictFor, type Joined } from '../sg/rules';
 import { MONTHS, clockRange, sqft } from './format';
 import { labelPoint, mainWindow, openingPoint } from './scene';
+import { blockerName } from './sunText';
 
 /**
  * Walk mode's room views and the facts pinned in them. A room is seen the
@@ -116,12 +118,13 @@ function partition(plan: Plan, room: Room): { wall: Wall; mid: Pt; into: Pt; len
 /**
  * The facts worth pinning in a room, most useful first. `joined` is the space the room is part of when walls
  * are taken down. `outlook` is what the room's main window looks at, in one short line ("Looks at Blk 440C, 51 m
- * away"), written under the window's sun hours when given.
+ * away"), written under the window's sun hours when given. `sun` is the room's day (sg/shade.ts sunDay): a
+ * window on the common corridor that the corridor above keeps all direct sun from that day says so.
  */
 export function roomPins(
   plan: Plan,
   roomId: string,
-  sun: RoomSun | undefined,
+  sun: RoomDay | RoomSun | undefined,
   month: number,
   joined: Joined | null = null,
   outlook?: string | null
@@ -137,13 +140,15 @@ export function roomPins(
     const head = (win.head ?? plan.height) / 1000;
     const sill = (win.sill ?? 0) / 1000;
     const spans = sun?.spans ?? [];
+    // No sun all day at a window on the corridor, and the corridor above is why: the pin names it, as the Sun lens does.
+    const above = !spans.length && sun && 'shaded' in sun && onCorridor(plan, win) ? sun.shaded.find((s) => isCorridorAbove(s.by))?.by : undefined;
     pins.push({
       kind: 'sun',
       x: view.window[0],
       y: view.window[1],
       h: Math.min(head - 0.2, sill + (head - sill) * 0.45),
       text: spans.length ? spans.slice(0, 2).map(([a, b]) => clockRange(a, b)).join(', ') : 'No direct sun',
-      sub: spans.length ? `Direct sun at this window, ${day}` : `At this window, ${day}`,
+      sub: spans.length ? `Direct sun at this window, ${day}` : above ? `Shaded by ${blockerName(above)}, ${day}` : `At this window, ${day}`,
       ...(outlook ? { view: outlook } : {})
     });
   }

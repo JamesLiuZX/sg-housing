@@ -18,7 +18,7 @@
     type WindowOutlook
   } from '../../sg/outlook';
   import { NEAR } from '../../sg/shade';
-  import { shortName } from '../format';
+  import { dayWords, shortName } from '../format';
   import { ms } from '../motion';
   import type { Session } from '../session.svelte';
   import Source from '../Source.svelte';
@@ -52,7 +52,7 @@
     });
     return () => ctl.abort();
   });
-  const day = (t: string | number) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  const day = (t: string | number) => dayWords(t);
   const storeysRead = $derived(session.place?.facts.status === 'ok' ? day(session.place.facts.fetchedAt) : null);
 
   const plan = $derived(session.plan);

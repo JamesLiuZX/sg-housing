@@ -2,6 +2,7 @@
   import { RENT_SOURCE, RESALE_SOURCE, townPrices, townRent, type Result, type TownPrices, type TownRent } from '../data';
   import { monthsTo, quartersTo } from '../sg/buying';
   import { rentWords, townPriceWords } from './buyWords';
+  import { dayWords } from './format';
   import { titleCase, typeWords } from './place';
   import { troubleWords } from './records';
   import { dollars, thisMonth } from './sales';
@@ -43,7 +44,7 @@
     return () => ctl.abort();
   });
 
-  const day = (ms: number) => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  const day = (ms: number) => dayWords(ms);
   const failed = $derived(prices?.status === 'unavailable' || rent?.status === 'unavailable');
   const kind = $derived(flatType ? typeWords(flatType) : '');
 </script>

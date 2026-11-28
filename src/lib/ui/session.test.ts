@@ -112,3 +112,13 @@ describe('the layout a link names', () => {
     expect(s.candidate?.template.id).not.toBe('improved-3room-65');
   });
 });
+
+describe('the sales of a storey', () => {
+  it('are not kept on the session: each sheet reads them from every sale on record (ui/sales.ts), never the 30 newest alone', () => {
+    const s = new Session();
+    s.arrive(lookupDemo(), { storey: 25, type: '3 ROOM' });
+    // The session's old `sales` read only the newest 30 sales, which is how the agent letter once missed older ones.
+    expect('sales' in s).toBe(false);
+    expect(s.resales?.sales?.length).toBeGreaterThan(0);
+  });
+});

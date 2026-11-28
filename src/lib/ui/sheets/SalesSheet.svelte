@@ -3,6 +3,7 @@
   import type { Viewer } from '../../engine/Viewer';
   import { monthYear, roadName, sqmText, storeyRange, storeyTag, typeWords } from '../place';
   import BuyFacts from '../BuyFacts.svelte';
+  import { dayWords } from '../format';
   import {
     askingSentence,
     axisMoney,
@@ -79,7 +80,7 @@
 
   const recent = $derived(spread(lastMonths(sales, 24, NOW)));
   const lease = $derived(leaseOf(resales, NOW));
-  const read = $derived(result?.status === 'ok' ? new Date(result.fetchedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+  const read = $derived(result?.status === 'ok' ? dayWords(result.fetchedAt) : '');
 
   let showAll = $state(false);
   const listed = $derived(showAll ? sales : sales.slice(0, SHOWN));

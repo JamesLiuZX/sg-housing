@@ -1,5 +1,5 @@
 import type { Plan, Room } from '../plan/types';
-import { worstOf, type Building, type DaySun, type RoomDay, type RoomNow, type ShadeScene } from '../sg/shade';
+import { blockerKey, isCorridorAbove, worstOf, type Blocker, type Building, type DaySun, type RoomDay, type RoomNow, type ShadeScene } from '../sg/shade';
 import { clock, compassPoint, windowAspects, type RoomSun, type Sun } from '../sg/solar';
 import { MONTHS_LONG, clockRange, joinList } from './format';
 
@@ -63,9 +63,14 @@ export function buildingName(b: Building): string {
   return `Blk ${b.blk}`;
 }
 
-/** Said after a building whose storeys are the model's estimate rather than HDB's record. */
-function estimated(b: Building): string {
-  return b.known ? '' : ' (height estimated)';
+/** What stops the sun, as a sentence names it: a building as buildingName has it, or the layout's own "corridor above" ("access balcony above", or on the top storey "roof above"). */
+export function blockerName(b: Blocker): string {
+  return isCorridorAbove(b) ? `the ${b.above} above` : buildingName(b);
+}
+
+/** Said after a building whose storeys are the model's estimate rather than HDB's record. The corridor above has no height to estimate. */
+function estimated(b: Blocker): string {
+  return isCorridorAbove(b) || b.known ? '' : ' (height estimated)';
 }
 
 /** The span of the day that holds this minute. */
@@ -75,14 +80,15 @@ function spanAt(spans: readonly [number, number][] | undefined, minutes: number)
 
 /**
  * One plain sentence, two at most, about the sun in the flat at this minute,
- * true to the blocks round it: which rooms have direct sun and until when,
- * which building takes it away, or when it comes. `now` and `day` come from
- * sg/shade.ts (roomsAt, sunDay).
+ * true to the blocks round it and the corridor above: which rooms have direct
+ * sun and until when, what takes it away, or when it comes. `now` and `day`
+ * come from sg/shade.ts (roomsAt, sunDay).
  *
- *   Direct sun in the living room 1:20 – 4:25 pm. Blk 440B shades it after that.
+ *   Direct sun in the living room from 1:20 to 4:25 pm. Blk 440B shades it after that.
  *   Blk 440B shades the living room now. It had direct sun 1:20 – 4:25 pm.
+ *   The corridor above shades the living room and bedroom 2 now.
  *   No direct sun in any room right now. The living room gets it from 3:40 pm.
- *   The sun has set. The living room had direct sun 1:20 – 4:25 pm, then Blk 440B shaded it.
+ *   The sun has set. The living room had direct sun 7:15 – 9:20 am, then the corridor above shaded it.
  */
 export function sunSummary(plan: Plan, now: readonly RoomNow[], day: DaySun, sun: Sun, minutes: number, rise: number): string {
   const days = new Map(day.rooms.map((r) => [r.room, r]));
@@ -96,7 +102,7 @@ export function sunSummary(plan: Plan, now: readonly RoomNow[], day: DaySun, sun
     const spans = had.spans.slice(-2);
     const last = spans[spans.length - 1][1];
     const after = had.shaded.find((s) => s.from === last);
-    const then = after ? `, then ${buildingName(after.by)} shaded it` : '';
+    const then = after ? `, then ${blockerName(after.by)} shaded it` : '';
     return `The sun has set. ${capital(nameOf(had.room))} had direct sun ${joinList(spans.map(([a, b]) => clockRange(a, b)))}${then}.`;
   }
 
@@ -105,7 +111,7 @@ export function sunSummary(plan: Plan, now: readonly RoomNow[], day: DaySun, sun
     const first = order.find((id) => lit.has(id))!;
     const span = spanAt(days.get(first)?.spans, minutes);
     const [names, many] = named(plan, lit);
-    // The building that takes the sun away when this stretch ends, if one does.
+    // What takes the sun away when this stretch ends, if anything does: a building, or the corridor above.
     const after = span ? days.get(first)?.shaded.find((s) => s.from === span[1]) : undefined;
     const shared = !!span && [...lit].every((id) => {
       const s = spanAt(days.get(id)?.spans, minutes);
@@ -114,21 +120,21 @@ export function sunSummary(plan: Plan, now: readonly RoomNow[], day: DaySun, sun
     if (span && shared) {
       // "from 1:20 to 4:35 pm": a room's own number never runs into the time ("bedroom 2 1:20").
       const out = `Direct sun in ${joinList(names)} from ${clockRange(span[0], span[1]).replace(' – ', ' to ')}.`;
-      return after ? `${out} ${capital(buildingName(after.by))} shades ${many ? 'them' : 'it'} after that${estimated(after.by)}.` : out;
+      return after ? `${out} ${capital(blockerName(after.by))} shades ${many ? 'them' : 'it'} after that${estimated(after.by)}.` : out;
     }
     const out = `Direct sun now in ${joinList(names)}.`;
     if (!after) return out;
     return many
-      ? `${out} ${capital(buildingName(after.by))} shades ${nameOf(first)} from ${clock(after.from)}${estimated(after.by)}.`
-      : `${out} ${capital(buildingName(after.by))} shades it from ${clock(after.from)}${estimated(after.by)}.`;
+      ? `${out} ${capital(blockerName(after.by))} shades ${nameOf(first)} from ${clock(after.from)}${estimated(after.by)}.`
+      : `${out} ${capital(blockerName(after.by))} shades it from ${clock(after.from)}${estimated(after.by)}.`;
   }
 
   const shaded = now.filter((r) => r.by);
   if (shaded.length) {
     const first = order.find((id) => shaded.some((r) => r.room === id))!;
     const by = shaded.find((r) => r.room === first)!.by!;
-    const [names, many] = named(plan, new Set(shaded.filter((r) => r.by!.postal === by.postal).map((r) => r.room)));
-    const out = `${capital(buildingName(by))} shades ${joinList(names)} now${estimated(by)}.`;
+    const [names, many] = named(plan, new Set(shaded.filter((r) => blockerKey(r.by!) === blockerKey(by)).map((r) => r.room)));
+    const out = `${capital(blockerName(by))} shades ${joinList(names)} now${estimated(by)}.`;
     if (many) return out;
     const spans = days.get(first)?.spans ?? [];
     const next = spans.find(([a]) => a > minutes);
@@ -220,13 +226,47 @@ export function windowedRooms(plan: Plan, scene: ShadeScene): Room[] {
 /** Solar noon here is near 1 pm: sun before it is the morning's. */
 const NOON = 13 * 60;
 
+/**
+ * Which of a room's windows open onto the common corridor in this layout, as
+ * the year's finding opens with it: "In this layout its window opens onto
+ * the common corridor", "...one of its windows opens onto the access balcony".
+ */
+function onCorridorWords(scene: ShadeScene, room: string): string {
+  const glass = scene.windows.filter((w) => w.room === room);
+  const on = glass.filter((w) => w.roof);
+  const what = on[0]?.roof?.kind === 'access balcony' ? 'the access balcony' : 'the common corridor';
+  if (on.length < glass.length) return `In this layout ${on.length === 1 ? 'one of its windows opens' : 'some of its windows open'} onto ${what}`;
+  return `In this layout ${on.length === 1 ? 'its window opens' : 'its windows open'} onto ${what}`;
+}
+
+/**
+ * The corridor above as the sun was worked out with it, for the line that
+ * says what is counted: "the corridor of the storey above, over the windows
+ * that open onto the common corridor in this layout, taken to run the length
+ * of this side of the block"; on the top storey, "the roof over the common
+ * corridor, over the windows...". Empty when no window of the layout opens
+ * onto a corridor.
+ */
+export function corridorCounted(scene: ShadeScene): string {
+  const roof = scene.windows.find((w) => w.roof)?.roof;
+  if (!roof) return '';
+  const what = roof.kind === 'access balcony' ? 'the access balcony' : 'the common corridor';
+  const reach = roof.run ? 'taken to run the length of this side of the block' : 'as far as the layout draws it';
+  const over = roof.by.above === 'roof' ? `the roof over ${what}` : `the ${roof.by.above} of the storey above`;
+  return `${over}, over the windows that open onto ${what} in this layout, ${reach}`;
+}
+
 /** What the year comes to for one room, and for a viewing of the flat: three plain findings. */
 export interface YearFindings {
   /** "The living room faces NNW: afternoon sun February to October, up to 3 h 10 min a day in June." */
   season: string;
-  /** "Blk 440B shades it after about 4:30 pm, April to August: up to 2 h 40 min a day in June." */
+  /**
+   * "Blk 440B shades it from 4:30 pm at the earliest, April to August: up to 2 h 40 min a day in June." With windows on
+   * the common corridor, first "In this layout its window opens onto the common corridor, and the corridor above shades
+   * it October to March: up to 4 h a day in December."
+   */
   shade: string;
-  /** "Viewing this month: come at 4:40 pm to see its worst sun, or at 12:50 pm for daylight with no sun in the rooms." */
+  /** "Viewing this month: its worst sun is at 4:40 pm; daylight with no sun in the rooms is at 12:50 pm." Said as what the model finds, not as what to do. */
   viewing: string;
   /** The moments the viewing line names, so the interface can show them: month 0 to 11, minutes of the day. */
   worst: { month: number; minutes: number } | null;
@@ -263,40 +303,50 @@ export function yearFindings(plan: Plan, scene: ShadeScene, year: readonly DaySu
   }
 
   // ── What shades it ──
-  let shade: string;
+  const by = new Map<string, { b: Blocker; total: number; months: Map<number, { minutes: number; first: [number, number] }> }>();
+  year.forEach((d, m) => {
+    const r = d.rooms.find((x) => x.room === room);
+    for (const s of r?.shaded ?? []) {
+      const key = blockerKey(s.by);
+      const e = by.get(key) ?? { b: s.by, total: 0, months: new Map() };
+      const mm = e.months.get(m) ?? { minutes: 0, first: [s.from, s.to] as [number, number] };
+      mm.minutes += s.to - s.from;
+      e.months.set(m, mm);
+      e.total += s.to - s.from;
+      by.set(key, e);
+    }
+  });
+  const ranked = [...by.values()].sort((a, b) => b.total - a.total);
+  const most = (e: { months: Map<number, { minutes: number }> }) => [...e.months.entries()].reduce((p, q) => (q[1].minutes > p[1].minutes ? q : p));
+  const said: string[] = [];
+  // The corridor above is the layout's own, counted whether or not the flat stands in a block, and said first as that.
+  const above = ranked.find((e) => isCorridorAbove(e.b));
+  if (above) {
+    const [m, { minutes }] = most(above);
+    said.push(`${onCorridorWords(scene, room)}, and ${blockerName(above.b)} shades it ${monthRanges([...above.months.keys()])}: up to ${duration(minutes)} a day in ${MONTHS_LONG[m]}.`);
+  }
   if (!scene.placed) {
-    shade = 'Shade from other blocks is not counted: this typical flat stands on its own.';
+    said.push('Shade from other blocks is not counted: this typical flat stands on its own.');
   } else {
-    const by = new Map<string, { b: Building; total: number; months: Map<number, { minutes: number; first: [number, number] }> }>();
-    year.forEach((d, m) => {
-      const r = d.rooms.find((x) => x.room === room);
-      for (const s of r?.shaded ?? []) {
-        const e = by.get(s.by.postal) ?? { b: s.by, total: 0, months: new Map() };
-        const mm = e.months.get(m) ?? { minutes: 0, first: [s.from, s.to] as [number, number] };
-        mm.minutes += s.to - s.from;
-        e.months.set(m, mm);
-        e.total += s.to - s.from;
-        by.set(s.by.postal, e);
-      }
-    });
-    const ranked = [...by.values()].sort((a, b) => b.total - a.total);
-    const main = ranked[0];
+    const blocks = ranked.filter((e) => !isCorridorAbove(e.b));
+    const main = blocks[0];
     if (!main) {
-      shade = 'No block round it stands in its sun at any time of year.';
+      said.push('No block round it stands in its sun at any time of year.');
     } else {
       // When in the day it shades, as most months have it: from a time in the afternoon at the earliest, or until one in the morning at the latest.
       const firsts = [...main.months.values()].map((x) => x.first);
       const later = firsts.filter(([a, b]) => (a + b) / 2 >= NOON).length >= firsts.length / 2;
       const at = later ? Math.min(...firsts.map(([a]) => a)) : Math.max(...firsts.map(([, b]) => b));
-      const most = [...main.months.entries()].reduce((p, q) => (q[1].minutes > p[1].minutes ? q : p));
-      const who = `${capital(buildingName(main.b))}${estimated(main.b)}`;
+      const [m, { minutes }] = most(main);
+      const who = `${capital(blockerName(main.b))}${estimated(main.b)}`;
       const when = later ? `from ${clock(at)} at the earliest` : `until ${clock(at)} at the latest`;
-      shade = `${who} shades it ${when}, ${monthRanges([...main.months.keys()])}: up to ${duration(most[1].minutes)} a day in ${MONTHS_LONG[most[0]]}.`;
-      if (ranked[1]) shade += ` ${capital(buildingName(ranked[1].b))}${estimated(ranked[1].b)} shades it too.`;
+      said.push(`${who} shades it ${when}, ${monthRanges([...main.months.keys()])}: up to ${duration(minutes)} a day in ${MONTHS_LONG[m]}.`);
+      if (blocks[1]) said.push(`${capital(blockerName(blocks[1].b))}${estimated(blocks[1].b)} shades it too.`);
     }
     const unsure = scene.buildings.filter((b) => !b.known && !b.own);
-    if (days.some((r) => r.guess) && unsure.length) shade += ` This rests on an estimated height for ${joinList(unsure.slice(0, 2).map((b) => buildingName(b)))}.`;
+    if (days.some((r) => r.guess) && unsure.length) said.push(`This rests on an estimated height for ${joinList(unsure.slice(0, 2).map((b) => buildingName(b)))}.`);
   }
+  const shade = said.join(' ');
 
   // ── When to view it ──
   const day = year[now];
@@ -308,8 +358,8 @@ export function yearFindings(plan: Plan, scene: ShadeScene, year: readonly DaySu
     worst = { month: now, minutes: day.peak.minutes };
     calm = day.calm !== null ? { month: now, minutes: day.calm } : null;
     viewing = calm
-      ? `Viewing this month: come at ${clock(worst.minutes)} to see its worst sun, or at ${clock(calm.minutes)} for daylight with no sun in the rooms.`
-      : `Viewing this month: come at ${clock(worst.minutes)} to see its worst sun.`;
+      ? `Viewing this month: its worst sun is at ${clock(worst.minutes)}; daylight with no sun in the rooms is at ${clock(calm.minutes)}.`
+      : `Viewing this month: its worst sun is at ${clock(worst.minutes)}.`;
   } else if (overall) {
     worst = { month: overall.month, minutes: overall.minutes };
     calm = day && day.calm !== null ? { month: now, minutes: day.calm } : null;

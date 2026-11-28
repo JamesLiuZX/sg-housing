@@ -1,17 +1,18 @@
 /**
  * The rules that decide, in Singapore, whether a person can buy a resale HDB
  * flat and on what terms, as the official pages state them: the lease against
- * the youngest buyer's age (CPF Board, HDB), the Proximity Housing Grant's
- * 4 km (CPF Board, HDB), the minimum occupation period (HDB), and the ethnic
- * and SPR quotas (HDB).
+ * the youngest buyer's age (CPF Board), the Proximity Housing Grant's 4 km
+ * (CPF Board, HDB), the minimum occupation period (HDB), and the ethnic and
+ * SPR quotas (HDB).
  *
  * Written by hand from each page on the day beside it, with every figure as
  * that page gave it, so a change of rule is a change of data here and nowhere
- * else. A page Blk could not read that day has `read: null`, and whatever
- * rests on it is said to be unchecked. Blk works out only dates, ages and a
- * straight-line distance; what follows from them is said in the source's own
- * terms, never as advice. The agencies decide, and their pages, enquiries and
- * calculators are linked.
+ * else. A page Blk could not read that day has `read: null`: it may be linked
+ * for the reader, but nothing on screen rests on it, and it gets no source
+ * line (sourceDate takes only a page that was read). Blk works out only dates,
+ * ages and a straight-line distance; what follows from them is said in the
+ * source's own terms, never as advice. The agencies decide, and their pages,
+ * enquiries and calculators are linked.
  *
  * To update: read the page again, correct the figure or the sentence, and
  * set `read` (and `updated`, the page's own date) to the new day.
@@ -36,6 +37,9 @@ export interface Source {
   /** The page's own last-updated date, when it shows one. */
   updated?: string;
 }
+
+/** A page Blk read: the only kind a sentence on screen rests on, and the only kind with a source line. */
+export type ReadSource = Source & { read: string };
 
 /** The day the sources below were read. */
 export const READ = '28 Nov 2026';
@@ -66,12 +70,18 @@ export const SOURCES = {
     url: 'https://www.cpf.gov.sg/member/tools-and-services/calculators/cpf-housing-usage',
     read: READ
   },
+  /**
+   * Read on the day; the page carries no date. Its folded section "Details on
+   * the HDB housing loan" says: "If the remaining lease of the flat does not
+   * cover the youngest applicant to the age of 95 and above at the point of
+   * flat application, the LTV limit will be pro-rated from 75%." That one
+   * sentence is all Blk restates from the page (buyWords LOAN).
+   */
   hdbLoan: {
     by: 'HDB',
     title: 'Housing Loan from HDB',
     url: 'https://www.hdb.gov.sg/buying-a-flat/flat-grant-and-loan-eligibility/housing-loan/housing-loan-from-hdb',
-    read: null,
-    tried: READ
+    read: READ
   },
   phg: {
     by: 'CPF Board',
@@ -101,7 +111,7 @@ export const SOURCES = {
     read: null,
     tried: READ
   },
-  /** HDB's own enquiry: two postal codes in, HDB's answer out. */
+  /** HDB's own enquiry for the grant's distance: linked and named by its title only, as Blk could not read what it asks or answers. */
   phgDistance: {
     by: 'HDB',
     title: 'Check Distance for Proximity Housing Grant',
@@ -137,7 +147,7 @@ export const SOURCES = {
     read: null,
     tried: READ
   },
-  /** HDB's own enquiry: a block and a buyer in, whether they may buy there this month out. */
+  /** HDB's own enquiry on the quotas: linked and named by its title only, as Blk could not read what it asks or answers. */
   eipCheck: {
     by: 'HDB',
     title: 'Enquiry on buyer’s eligibility under the Ethnic Integration Policy and SPR quota',
@@ -148,13 +158,12 @@ export const SOURCES = {
 } as const satisfies Record<string, Source>;
 
 /** Whether what a source says was read by Blk on the day it carries. */
-export function checked(s: Source): boolean {
+export function checked(s: Source): s is ReadSource {
   return s.read !== null;
 }
 
-/** "updated 26 May · read 28 Nov 2026" (a year said once when both share it), or why it is unchecked: for a source line. */
-export function sourceDate(s: Source): string {
-  if (!s.read) return `not readable by Blk on ${s.tried ?? READ}`;
+/** "updated 26 May · read 28 Nov 2026" (a year said once when both share it): for the source line of a page Blk read. */
+export function sourceDate(s: ReadSource): string {
   if (!s.updated) return `read ${s.read}`;
   const year = / (\d{4})$/.exec(s.read)?.[1];
   const updated = year && s.updated.endsWith(` ${year}`) ? s.updated.slice(0, -5) : s.updated;
@@ -163,7 +172,7 @@ export function sourceDate(s: Source): string {
 
 // ── The lease against the youngest buyer's age ──────────────────────────────
 
-/** CPF Board and HDB both measure a lease against the youngest buyer's age at 95. */
+/** CPF Board measures a lease against the youngest buyer's age at 95 (cpfUse, cpf95). */
 export const COVER_AGE = 95;
 /** CPF Board: a pro-rated amount of CPF can be used "if the property has a remaining lease of at least 20 years". */
 export const CPF_LEAST_YEARS = 20;
@@ -227,8 +236,8 @@ export function coverOf(leftMonths: number, age: number, exact = true): Cover {
 /** "Within 4km of the resale flat you plan to buy" (CPF Board, phg). */
 export const PHG_KM = 4;
 /**
- * Blk measures between the two blocks' footprint centres; HDB measures its
- * own way, between points Blk does not know. A footprint is up to about
+ * Blk measures between the two blocks' footprint centres; no page Blk read
+ * says between which points the 4 km is measured. A footprint is up to about
  * 100 m long, so within 200 m of the line Blk does not say which side it is.
  */
 export const PHG_CLOSE_KM = 0.2;
@@ -307,8 +316,9 @@ export function firstResales(completed: number | null, saleMonths: readonly stri
 // ── The ethnic and SPR quotas ───────────────────────────────────────────────
 
 /**
- * What a buyer types into HDB's quota enquiry for this block: its number and
- * its street as HDB spells it ("19", "GHIM MOH RD").
+ * This block as HDB writes it, set beside HDB's quota enquiry: its number and
+ * its street as HDB spells it ("19", "GHIM MOH RD"). Blk could not read the
+ * enquiry itself, so nothing says what it asks for.
  */
 export function quotaDetails(blk: string, street: string): { blk: string; street: string } {
   return { blk: blk.trim().toUpperCase(), street: street.trim().toUpperCase().replace(/\s+/g, ' ') };

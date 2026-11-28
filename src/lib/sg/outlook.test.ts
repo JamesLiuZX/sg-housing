@@ -499,7 +499,7 @@ describe('a real case: Blk 440A Clementi Ave 3, from the bundled snapshot', () =
     expect(w.ahead.stop?.b.blk).toBe('440C');
     // Straight out meets 440C's footprint where the map says it does.
     expect(w.ahead.stop!.at).toBeCloseTo(firstMeet(w.at, w.bearing, c.footprint.parts[0].outer), 6);
-    // Over the car park first, which is 3 decks and far below.
+    // Over the car park first, which is 3 storeys and far below.
     expect(w.ahead.over.map((m) => m.b.blk)).toEqual(['440']);
     const s = w.seen[0];
     expect(s.b.blk).toBe('440C');
@@ -528,9 +528,11 @@ describe('a real case: Blk 440A Clementi Ave 3, from the bundled snapshot', () =
     expect(w.seen[0].clears).toBe(4);
     const f = findingsOf(w, plan, view);
     expect(f.short).toBe('Looks at the car park at Blk 440, right outside');
-    expect(f.ahead).toBe('It looks at the car park at Blk 440, right outside, against the block: 3 decks, its top above eye level. It fills the view.');
+    // Its height in storeys, as HDB's property record has it: HDB's car park list, which Nearby quotes, counts 6 decks for it.
+    expect(f.ahead).toBe('It looks at the car park at Blk 440, right outside, against the block: 3 storeys, its top above eye level. It fills the view.');
     expect(f.spread).toBe('From storey 4 up, the view clears it.');
-    expect(f.privacy).toBe('The car park at Blk 440 has decks at this height, right outside, against the block.');
+    expect(f.privacy).toBe('The car park at Blk 440 has floors at this height, right outside, against the block.');
+    expect(`${f.ahead} ${f.spread} ${f.privacy} ${f.short}`).not.toMatch(/deck/);
   });
 
   it('keeps the living room in brief for the shortlist: the short finding and how far it sees', () => {

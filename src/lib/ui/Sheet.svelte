@@ -127,7 +127,9 @@
       transition:rise={{ duration: ms(420) }}
       onkeydown={onkey}
     >
-      <div class="grip" onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}>
+      <!-- The grip is a handle for a finger or a mouse to pull the sheet down by, not a control: the Close button and Escape do
+           the same for a keyboard or a screen reader. So it is presentational, and the title and button in it keep their own roles. -->
+      <div class="grip" role="presentation" onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}>
         <span class="bar" aria-hidden="true"></span>
         {#if title}<h2>{title}</h2>{/if}
         <button class="x" aria-label="Close" onclick={close} onpointerdown={(e) => e.stopPropagation()}>

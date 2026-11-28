@@ -9,7 +9,7 @@ import { sunAt, sunTimes } from '../sg/solar';
 import { layoutFor } from './candidates';
 import { flatOptions, usualOption } from './place';
 import { Session } from './session.svelte';
-import { buildingName, duration, monthRanges, sunSummary, windowedRooms, yearFindings } from './sunText';
+import { blockerName, buildingName, corridorCounted, duration, monthRanges, sunSummary, windowedRooms, yearFindings } from './sunText';
 
 const june = { year: 2026, month: 5, day: 21 };
 const look = lookupDemo();
@@ -79,12 +79,51 @@ describe('the sun sentence, true to the blocks round the flat', () => {
     expect(text).not.toMatch(/Blk|shades/);
   });
 
-  it('never runs a room’s number into the time: "bedroom 2 from 2:10 to 7:05 pm"', () => {
+  it('never runs a room’s number into the time: "bedroom 2 from 4:10 to 7:05 pm"', () => {
     const plan = templateById('improved-3room-65')!.plan;
     const scene = openScene(plan, northForFacing(plan, 295));
-    const sun = sunAt(june, 15 * 60);
-    const text = sunSummary(plan, roomsAt(windowsAt(scene, sun)), sunDay(scene, june), sun, 15 * 60, sunTimes(june).rise);
-    expect(text).toBe('Direct sun in the living room and bedroom 2 from 2:10 to 7:05 pm.');
+    const sun = sunAt(june, 17 * 60 + 30);
+    const text = sunSummary(plan, roomsAt(windowsAt(scene, sun)), sunDay(scene, june), sun, 17 * 60 + 30, sunTimes(june).rise);
+    expect(text).toBe('Direct sun in the living room and bedroom 2 from 4:10 to 7:05 pm.');
+  });
+
+  it('names the corridor above, where the windows open onto the common corridor', () => {
+    // The 3-room Improved layout's living room and bedroom 2 look onto its corridor, here turned to face east.
+    const plan = templateById('improved-3room-65')!.plan;
+    const scene = openScene(plan, northForFacing(plan, 90));
+    const at = (minutes: number) => {
+      const sun = sunAt(june, minutes);
+      return sunSummary(plan, roomsAt(windowsAt(scene, sun)), sunDay(scene, june), sun, minutes, sunTimes(june).rise);
+    };
+    expect(at(8 * 60)).toBe('Direct sun in the living room and bedroom 2 from 7:10 to 9:50 am. The corridor above shades them after that.');
+    expect(at(10 * 60 + 30)).toBe('The corridor above shades the living room and bedroom 2 now.');
+    expect(at(21 * 60)).toBe('The sun has set. The living room had direct sun 7:10 – 9:50 am, then the corridor above shaded it.');
+    // A height to estimate is a building's: the corridor above is the layout's own.
+    expect(at(10 * 60 + 30)).not.toContain('estimated');
+  });
+
+  it('names what stops the sun as a person would', () => {
+    expect(blockerName({ above: 'corridor' })).toBe('the corridor above');
+    expect(blockerName({ above: 'access balcony' })).toBe('the access balcony above');
+    expect(blockerName({ above: 'roof' })).toBe('the roof above');
+    expect(blockerName(demo(25).buildings[0])).toBe('Blk 440A itself');
+  });
+
+  it('on the top storey, names the roof over the corridor, never a corridor above it', () => {
+    // The 3-room Improved layout on the demo block's 30th and top storey, its corridor side to the south-south-east.
+    const corridorPlan = templateById('improved-3room-65')!.plan;
+    const sse = facades(block.footprint).reduce((a, b) => (Math.abs(b.bearing - 151) < Math.abs(a.bearing - 151) ? b : a));
+    const at = (storey: number) =>
+      shadeScene({ block, storeys: 30, storeysKnown: true, neighbourStoreys: {}, plan: corridorPlan, bearing: northForFacing(corridorPlan, sse.bearing), storey, facade: sse, along: 0.5 });
+    const december = { year: 2026, month: 11, day: 21 };
+    const noon = (scene: ShadeScene) => {
+      const sun = sunAt(december, 12 * 60);
+      return sunSummary(corridorPlan, roomsAt(windowsAt(scene, sun)), sunDay(scene, december), sun, 12 * 60, sunTimes(december).rise);
+    };
+    expect(noon(at(30))).toBe('The roof above shades the living room and bedroom 2 now.');
+    expect(noon(at(29))).toBe('The corridor above shades the living room and bedroom 2 now.');
+    expect(corridorCounted(at(30))).toBe('the roof over the common corridor, over the windows that open onto the common corridor in this layout, taken to run the length of this side of the block');
+    expect(yearFindings(corridorPlan, at(30), sunYear(at(30), 2026), 'living', 5).shade).toMatch(/^In this layout its window opens onto the common corridor, and the roof above shades it /);
   });
 });
 
@@ -112,8 +151,29 @@ describe('through the year', () => {
     expect(f.worst!.minutes).toBeGreaterThan(13 * 60);
     // In June it names a time this month, and daylight with no sun in the rooms near midday.
     const june = yearFindings(plan, scene, year, 'living', 5);
-    expect(june.viewing).toMatch(/^Viewing this month: come at [2-5]:\d\d pm to see its worst sun, or at (11:\d\d am|12:\d\d pm|1:\d\d pm) for daylight with no sun in the rooms\.$/);
+    expect(june.viewing).toMatch(/^Viewing this month: its worst sun is at [2-5]:\d\d pm; daylight with no sun in the rooms is at (11:\d\d am|12:\d\d pm|1:\d\d pm)\.$/);
     expect(june.worst!.month).toBe(5);
+  });
+
+  it('says, first, when the corridor above shades a room whose window opens onto it, in this layout', () => {
+    const plan = templateById('improved-3room-65')!.plan;
+    const scene = openScene(plan, northForFacing(plan, 90));
+    const f = yearFindings(plan, scene, sunYear(scene, 2026), 'living', 5);
+    expect(f.season).toMatch(/^The living room faces E: morning sun all year, up to 2 h( \d+ min)? a day in [A-Z][a-z]+\.$/);
+    expect(f.shade).toMatch(
+      /^In this layout its window opens onto the common corridor, and the corridor above shades it all year: up to 1 h( \d+ min)? a day in [A-Z][a-z]+\. Shade from other blocks is not counted: this typical flat stands on its own\.$/
+    );
+    // A room with no window on the corridor says nothing of it.
+    expect(yearFindings(plan, scene, sunYear(scene, 2026), 'bed1', 5).shade).toBe('Shade from other blocks is not counted: this typical flat stands on its own.');
+  });
+
+  it('says what of the corridor is counted', () => {
+    const plan = templateById('improved-3room-65')!.plan;
+    expect(corridorCounted(openScene(plan, 0))).toBe(
+      'the corridor of the storey above, over the windows that open onto the common corridor in this layout, as far as the layout draws it'
+    );
+    // In a block it runs on along the side the flat is on; the demo flat's layout has no window on a corridor.
+    expect(corridorCounted(demo(25))).toBe('');
   });
 
   it('says so when nothing round the flat is counted', () => {
@@ -134,7 +194,7 @@ describe('the session carries the shade', () => {
     expect(session.placed).toBe(true);
     expect(session.shade.placed).toBe(true);
     const living = session.roomSun.get('living')!;
-    expect(living.shaded[0].by.blk).toBe('440B');
+    expect(living.shaded[0].by).toMatchObject({ blk: '440B' });
     expect(session.lit).toEqual([]);
     expect(session.summary).toBe('Blk 440B shades the living room and both bedrooms now.');
     // The model shuts the windows 440B shades.

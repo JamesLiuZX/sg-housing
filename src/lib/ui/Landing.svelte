@@ -85,26 +85,33 @@
   </div>
   <div class="alts" style="--i:5">
     {#each ways as way (way)}
+      <!-- The visitor's own flats come from what the device kept: a record that cannot be drawn takes only its own button with it, never the poster. -->
       {#if way === 'last' && last}
         <!-- The flat looked at last, one tap from its block. -->
-        <button class="alt" onclick={() => openSaved(last)} disabled={leaving}>
-          <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
-            <path d="M8 5.5 4.5 9 8 12.5M4.8 9H12a4 4 0 0 1 0 8h-1.5" />
-          </svg>
-          <span class="two">
-            <span>Back to Blk {last.place?.blk}{#if last.storey}&nbsp;<span class="num">{storeyTag(last.storey)}</span>{/if}</span>
-            <span class="sub">{last.place ? roadName(last.place.road) : ''} · {typeWords(last.flatType)}</span>
-          </span>
-          <svg class="nudge" width="16" height="16" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 9h12M10 4l5 5-5 5" /></svg>
-        </button>
+        <svelte:boundary>
+          <button class="alt" onclick={() => openSaved(last)} disabled={leaving}>
+            <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M8 5.5 4.5 9 8 12.5M4.8 9H12a4 4 0 0 1 0 8h-1.5" />
+            </svg>
+            <span class="two">
+              <span>Back to Blk {last.place?.blk}{#if last.storey}&nbsp;<span class="num">{storeyTag(last.storey)}</span>{/if}</span>
+              <span class="sub">{last.place ? roadName(last.place.road) : ''} · {typeWords(last.flatType)}</span>
+            </span>
+            <svg class="nudge" width="16" height="16" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 9h12M10 4l5 5-5 5" /></svg>
+          </button>
+          {#snippet failed()}{/snippet}
+        </svelte:boundary>
       {:else if way === 'shortlist'}
-        <button class="alt" onclick={() => (session.sheet = 'shortlist')} disabled={leaving} aria-haspopup="dialog">
-          <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
-            <path d="M5.5 3.5h9v14L10 14l-4.5 3.5v-14Z" />
-          </svg>
-          <span>Your shortlist <span class="count num">{saved}</span></span>
-          <svg class="nudge" width="16" height="16" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 9h12M10 4l5 5-5 5" /></svg>
-        </button>
+        <svelte:boundary>
+          <button class="alt" onclick={() => (session.sheet = 'shortlist')} disabled={leaving} aria-haspopup="dialog">
+            <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M5.5 3.5h9v14L10 14l-4.5 3.5v-14Z" />
+            </svg>
+            <span>Your shortlist <span class="count num">{saved}</span></span>
+            <svg class="nudge" width="16" height="16" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 9h12M10 4l5 5-5 5" /></svg>
+          </button>
+          {#snippet failed()}{/snippet}
+        </svelte:boundary>
       {:else if way === 'demo'}
         <button class="alt" onclick={ondemo} disabled={leaving}>
           <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">

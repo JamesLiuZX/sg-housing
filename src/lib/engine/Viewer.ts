@@ -169,10 +169,10 @@ const LOW_SUN_TURN = 110 * (Math.PI / 180);
 /** Seconds for the view to catch up with the sun as it is dragged: the time constant of an eased follow. */
 const SUN_FOLLOW = 0.45;
 /**
- * The layer the flat's ceiling is drawn on, alone: the camera and the sun's
- * shadow see it, the studio dome does not, so in the settled picture the sun
- * still reaches the floor only through the windows while the softbox over
- * the model lights it as a roofless model.
+ * The layer the flat's ceiling is drawn on, alone, with the corridor above:
+ * the camera and the sun's shadow see it, the studio dome does not, so in the
+ * settled picture the sun still reaches the floor only through the windows
+ * while the softbox over the model lights it as a roofless model.
  */
 const CEILING_LAYER = 4;
 /** How long the picture stays still before it starts to settle, ms: a pause in a drag does not start it. */
@@ -607,14 +607,14 @@ export class Viewer {
     this.raf = requestAnimationFrame(this.tick);
   }
 
-  /** The flat's ceiling on its own layer, and its materials reading the studio dome. For each flat built. */
+  /** The flat's ceiling and the corridor above on their own layer, and its materials reading the studio dome. For each flat built. */
   private adoptFlat(): void {
     const H = this.built.height;
     for (const mesh of this.built.shell) {
       mesh.geometry.computeBoundingBox();
       const b = mesh.geometry.boundingBox!;
       // The ceiling is the flat sheet up at ceiling height; the door heads stand in the walls.
-      if (b.max.y - b.min.y < 0.02 && b.min.y > H * 0.5) mesh.layers.set(CEILING_LAYER);
+      if ((b.max.y - b.min.y < 0.02 && b.min.y > H * 0.5) || mesh === this.built.roof) mesh.layers.set(CEILING_LAYER);
     }
     this.settle.adopt(this.built.root);
     this.fitShutters();
@@ -961,12 +961,18 @@ export class Viewer {
       return;
     }
     this.padGoal = { bottom, left, top };
-    void this.tweens.run('pad', 0.5, (k) => {
-      this.pad = lerp(b0, bottom, k);
-      this.padX = lerp(l0, left, k);
-      this.padTop = lerp(t0, top, k);
-      this.applyView();
-    });
+    // With reduced motion asked for, the model is simply framed for the new insets.
+    void this.tweens.run(
+      'pad',
+      0.5,
+      (k) => {
+        this.pad = lerp(b0, bottom, k);
+        this.padX = lerp(l0, left, k);
+        this.padTop = lerp(t0, top, k);
+        this.applyView();
+      },
+      { now: reducedMotion() }
+    );
   }
 
   resize(): void {
@@ -1291,15 +1297,21 @@ export class Viewer {
     const d0 = sph.radius;
     const t0 = this.controls.target.clone();
     this.orbitLive = false;
+    // With reduced motion asked for, the camera is simply there, as the other moves are.
     void this.tweens
-      .run('camera', dur, (k) => {
-        this.pad = lerp(p0, pad, k);
-        this.padX = lerp(x0, padX, k);
-        this.padTop = lerp(top0, top, k);
-        this.applyView();
-        this.target.lerpVectors(t0, f.target, k);
-        this.setOrbit(lerp(theta0, sph.theta, k), sph.phi, lerp(d0, f.d, k));
-      })
+      .run(
+        'camera',
+        dur,
+        (k) => {
+          this.pad = lerp(p0, pad, k);
+          this.padX = lerp(x0, padX, k);
+          this.padTop = lerp(top0, top, k);
+          this.applyView();
+          this.target.lerpVectors(t0, f.target, k);
+          this.setOrbit(lerp(theta0, sph.theta, k), sph.phi, lerp(d0, f.d, k));
+        },
+        { now: reducedMotion() }
+      )
       .then(() => {
         // Cut short by a flight (the push back out to the block), the camera is that flight's.
         if (this.mode !== 'doll' || this.flying) return;
@@ -1565,7 +1577,9 @@ export class Viewer {
     };
     const b = this.built.box;
     const flat: THREE.Vector3[] = [];
-    for (const x of [b.min.x - 0.2, b.max.x + 0.2]) for (const y of [-this.built.base, b.max.y + 0.1]) for (const z of [b.min.z - 0.2, b.max.z + 0.2]) flat.push(new THREE.Vector3(x, y, z));
+    // Up to the corridor above, where there is one, so all of it casts.
+    const top = Math.max(b.max.y, this.built.top) + 0.1;
+    for (const x of [b.min.x - 0.2, b.max.x + 0.2]) for (const y of [-this.built.base, top]) for (const z of [b.min.z - 0.2, b.max.z + 0.2]) flat.push(new THREE.Vector3(x, y, z));
     const { lo, hi } = extent(flat);
     if (site) {
       const pts: THREE.Vector3[] = [];

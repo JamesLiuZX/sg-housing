@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { CEA_CHECK_ADVICE, CEA_REGISTER, CEA_SOURCE, dateWords, isCurrent, lookupAgent, readAgentQuery, registerLink, type AgentFound } from '../data';
+  import { CEA_CHECK_ADVICE, CEA_REGISTER, CEA_SOURCE, dateWords, isCurrent, lookupAgent, readAgentQuery, registerLink, sgClock, sgDay, type AgentFound } from '../data';
   import Source from '../ui/Source.svelte';
 
   /**
@@ -19,9 +19,8 @@
   let ctl: AbortController | null = null;
 
   const one = $derived(found && found.query.kind === 'number' ? found.query.registration : null);
-  const checked = $derived(
-    found ? new Date(found.checkedAt).toLocaleString('en-SG', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Singapore' }) : ''
-  );
+  /** When the register was asked, as Singapore's clocks had it: "21 Sep 2026, 9:05 pm". */
+  const checked = $derived(found ? `${sgDay(found.checkedAt)}, ${sgClock(found.checkedAt)}` : '');
 
   async function check(e: SubmitEvent): Promise<void> {
     e.preventDefault();

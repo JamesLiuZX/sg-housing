@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { coverOf, SOURCES } from '../sg/buying';
+import { coverOf, READ, SOURCES } from '../sg/buying';
+import buyFacts from './BuyFacts.svelte?raw';
 import { coverWords, firstResalesWords, LOAN, OWN_MOP, phgWords, rentWords, townPriceWords } from './buyWords';
 
 const m = (years: number, months = 0) => years * 12 + months;
@@ -30,9 +31,19 @@ describe('the lease against the youngest buyer’s age, in words', () => {
     expect(under.rule.text).toBe('CPF Board: a pro-rated amount of CPF savings can be used when the property has a remaining lease of at least 20 years.');
   });
 
-  it('marks HDB’s loan rule as resting on a page Blk could not read', () => {
-    expect(LOAN.sources[0].read).toBeNull();
-    expect(LOAN.text).toContain('pro-rates its housing loan');
+  it('says HDB’s loan rule as HDB’s page has it, and no more', () => {
+    // HDB: "If the remaining lease of the flat does not cover the youngest applicant to the age of 95 and above
+    // at the point of flat application, the LTV limit will be pro-rated from 75%."
+    expect(LOAN.text).toBe('HDB pro-rates its housing loan limit from 75% when the remaining lease does not cover the youngest applicant to the age of 95.');
+    // Nothing about what a given buyer would be lent, and no advice.
+    expect(LOAN.text).not.toMatch(/\$|\byou\b|should|will get/i);
+    expect(LOAN.sources).toEqual([SOURCES.hdbLoan]);
+  });
+
+  it('rests every sentence on a page Blk read', () => {
+    const said = [LOAN, ...[[m(90), 30], [m(48), 34], [m(54, 6), 40], [m(10), 50]].map(([left, age]) => coverWords(coverOf(left, age)).rule)];
+    for (const s of said) for (const src of s.sources) expect(src.read, `${s.text} (${src.url})`).toBe(READ);
+    expect(JSON.stringify(said)).not.toMatch(/not readable|could not/i);
   });
 
   it('never advises', () => {
@@ -40,6 +51,25 @@ describe('the lease against the youngest buyer’s age, in words', () => {
       const w = coverWords(coverOf(left, age));
       expect(`${w.lasts} ${w.rule.text}`).not.toMatch(NEVER);
     }
+  });
+});
+
+describe('what “Can I buy it” says of HDB pages Blk could not read', () => {
+  // The sheet's own sentences, as it sets them (comments dropped, lines joined).
+  const copy = buyFacts.replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, ' ');
+
+  it('states no HDB rule from them, and nothing of what HDB’s enquiries ask or answer', () => {
+    for (const claim of [/CPF Board and HDB measure/, /HDB pro-rates/, /not readable/, /enquiry can say/, /takes any two postal codes/, /its own way, and decides/, /What to type there/]) {
+      expect(copy).not.toMatch(claim);
+    }
+  });
+
+  it('says what is known instead: CPF Board’s 95, and that HDB’s enquiries exist, by their titles', () => {
+    expect(copy).toContain('CPF Board measures a lease against the youngest buyer reaching 95.');
+    expect(copy).toContain('Blk cannot know them. HDB has an enquiry on a buyer’s eligibility under them.');
+    expect(copy).toContain('HDB has its own distance enquiry for the grant.');
+    // The quota sentence is clause 5.3 of HDB's resale terms, and its source line says so.
+    expect(copy).toContain("rule(SOURCES.resaleTerms, 'resale terms, clause 5.3')");
   });
 });
 

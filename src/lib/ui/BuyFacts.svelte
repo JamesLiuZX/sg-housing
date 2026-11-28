@@ -1,6 +1,6 @@
 <script lang="ts">
   import { RESALE_SOURCE, searchAddress, type AddressHit } from '../data';
-  import { coverOf, firstResales, PHG_AMOUNTS, PHG_KM, phgSide, quotaDetails, readAge, readPostal, sourceDate, SOURCES, straightKm, type Source as Rule } from '../sg/buying';
+  import { coverOf, firstResales, PHG_AMOUNTS, PHG_KM, phgSide, quotaDetails, readAge, readPostal, sourceDate, SOURCES, straightKm, type ReadSource as Rule } from '../sg/buying';
   import { coverWords, firstResalesWords, LOAN, OWN_MOP, phgWords } from './buyWords';
   import LeaseLine from './LeaseLine.svelte';
   import { roadName } from './place';
@@ -142,7 +142,7 @@
               </div>
             {/key}
           {:else}
-            <p class="hint">CPF Board and HDB measure a lease against the youngest buyer reaching 95. Kept on this device, for this visit.</p>
+            <p class="hint">CPF Board measures a lease against the youngest buyer reaching 95. Kept on this device, for this visit.</p>
           {/if}
         </div>
       {:else}
@@ -158,23 +158,23 @@
     </div>
   {/if}
 
-  <!-- The quotas: the one that stops a purchase late, and only HDB can answer. -->
+  <!-- The quotas: the one that stops a purchase late, and only HDB can answer. The first sentence is clause 5.3 of HDB's
+       resale terms; the enquiry is said only by its own title, as Blk could not read what it asks or answers. -->
   {#if quota}
     <div class="row">
       <h4>Ethnic and SPR quotas</h4>
       <p class="said">
         Whether you can buy here depends on HDB’s ethnic and SPR quotas for this block and its neighbourhood, as they stand on the day the resale application goes in.
-        Only HDB’s enquiry can say; Blk cannot know them.
+        Blk cannot know them. HDB has an enquiry on a buyer’s eligibility under them.
       </p>
       <div class="enquiry">
         <a class="go" href={SOURCES.eipCheck.url} target="_blank" rel="noopener noreferrer">Check with HDB<span class="arrow" aria-hidden="true">↗</span><span class="visually-hidden"> (opens HDB’s quota enquiry)</span></a>
-        <dl class="type" aria-label="What to type there">
+        <dl class="type" aria-label="This block, as HDB writes it">
           <div><dt>Block</dt><dd class="num">{quota.blk}</dd></div>
           {#if quota.street}<div><dt>Street</dt><dd class="num">{quota.street}</dd></div>{/if}
         </dl>
       </div>
-      <!-- Clause 5.3 of HDB's resale terms. -->
-      {@render rule(SOURCES.resaleTerms)}
+      {@render rule(SOURCES.resaleTerms, 'resale terms, clause 5.3')}
     </div>
   {/if}
 
@@ -212,9 +212,9 @@
           {:else if kin.state === 'found'}
             {#key kin.name}<p class="said strong arrive">{phgWords(kin.km, kin.name, kin.same)}</p>{/key}
           {:else if kin.state === 'not-hdb'}
-            <p class="said">{kin.postal} is not an HDB block in Blk’s list, so Blk cannot measure from it. HDB’s distance enquiry takes any two postal codes.</p>
+            <p class="said">{kin.postal} is not an HDB block in Blk’s list, so Blk cannot measure from it.</p>
           {:else if kin.state === 'unavailable'}
-            <p class="said">Blk’s list of HDB blocks did not load, so it cannot measure. HDB’s distance enquiry takes any two postal codes.</p>
+            <p class="said">Blk’s list of HDB blocks did not load, so it cannot measure.</p>
           {:else}
             <p class="hint">Kept on this device, for this visit. Blk measures the straight line between the two blocks.</p>
           {/if}
@@ -229,7 +229,8 @@
           </tbody>
         </table>
         {@render rule(SOURCES.phg)}
-        <p class="said">HDB measures the distance its own way, and decides.</p>
+        <!-- No page Blk read says how the 4 km is measured, and Blk could not read HDB's enquiry: it is named by its title only. -->
+        <p class="said">HDB has its own distance enquiry for the grant.</p>
         <p class="links">
           <a href={SOURCES.phgDistance.url} target="_blank" rel="noopener noreferrer">HDB’s distance enquiry</a>
           <span aria-hidden="true">·</span>

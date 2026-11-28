@@ -21,6 +21,7 @@
     type Place
   } from '../../data';
   import type { Viewer } from '../../engine/Viewer';
+  import { dayWords } from '../format';
   import { ms } from '../motion';
   import { nearby } from '../nearby.svelte';
   import { roadName } from '../place';
@@ -85,8 +86,7 @@
     return rules.length > 1 && rules.every((r) => r === rules[0]) ? rules[0] : null;
   });
 
-  const when = (s: AroundSource) =>
-    s.updated ? new Date(`${s.updated}T00:00:00+08:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Singapore' }) : '';
+  const when = (s: AroundSource) => (s.updated ? dayWords(`${s.updated}T00:00:00+08:00`, { sg: true }) : '');
   const name = (p: Place) => (p.kind === 'mrt' ? `${p.name} MRT` : p.kind === 'lrt' ? `${p.name} LRT` : p.name);
   /** LTA's words for when, as a clause: "LTA expects 2030", "LTA: opening date to be advised". */
   const expects = (w: string) => (/^(\d{4}|early|mid|late)\b/i.test(w) ? `LTA expects ${w}` : `LTA: ${w}`);

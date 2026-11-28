@@ -1,5 +1,5 @@
 import type { TownPrices, TownRent } from '../data';
-import { kmWords, MOP_LONG_YEARS, MOP_YEARS, PHG_KM, phgSide, quarterWords, SOURCES, type Cover, type FirstResales, type Source } from '../sg/buying';
+import { kmWords, MOP_LONG_YEARS, MOP_YEARS, PHG_KM, phgSide, quarterWords, SOURCES, type Cover, type FirstResales, type ReadSource } from '../sg/buying';
 import { titleCase, typeWords } from './place';
 import { monthLong, yearsMonths } from './sales';
 
@@ -11,10 +11,10 @@ import { monthLong, yearsMonths } from './sales';
  * be tested. Each rule is said in its source's terms and carries the source.
  */
 
-/** A sentence and where it comes from. */
+/** A sentence and where it comes from: only ever pages Blk read. */
 export interface Said {
   text: string;
-  sources: Source[];
+  sources: ReadSource[];
 }
 
 /** The lease against the youngest buyer's age: how far it lasts them, and what CPF Board says follows. */
@@ -55,9 +55,13 @@ export function coverWords(c: Cover): { lasts: string; rule: Said } {
   }
 }
 
-/** HDB's side of the same test, which Blk could not read on the day: said as such, with its page. */
+/**
+ * HDB's side of the same test, in the words of HDB's own page (sg/buying.ts
+ * SOURCES.hdbLoan quotes the sentence): the limit, the lease and the age, and
+ * nothing about how much a given buyer would be lent.
+ */
 export const LOAN: Said = {
-  text: 'HDB pro-rates its housing loan too when the lease does not last the youngest buyer to 95.',
+  text: 'HDB pro-rates its housing loan limit from 75% when the remaining lease does not cover the youngest applicant to the age of 95.',
   sources: [SOURCES.hdbLoan]
 };
 

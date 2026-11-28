@@ -18,8 +18,8 @@ import type { Arrival, Session } from './ui/session.svelte';
  * name, each saved flat keeps what the comparison shows, as it stood when the
  * flat was last on screen: the address, the type and size, the asking price
  * given, the block's last sale of that type, the lease, which way the living
- * room faces, what it looks at, and its afternoon sun with the neighbouring blocks counted
- * (sg/shade.ts). So the list opens at once, offline, without asking any
+ * room faces, what it looks at, and its afternoon sun with the neighbouring blocks and the
+ * corridor above counted (sg/shade.ts). So the list opens at once, offline, without asking any
  * service again, and says how fresh it is.
  *
  * The top bar's Save button calls toggle and reads has; the shortlist sheet
@@ -46,6 +46,8 @@ export interface AfternoonSun {
   placed: boolean;
   /** Some of it rests on a neighbouring block's estimated height. */
   guess: boolean;
+  /** The edition of the sun model it was worked out with (SUN_EDITION); missing in a figure saved before the corridor above was counted. */
+  edition?: number;
 }
 
 export interface SavedSale {
@@ -98,6 +100,14 @@ const VERSION = 1;
 const MOST = 40;
 /** Solar noon here is near 1 pm. */
 const NOON = 13 * 60;
+/**
+ * The edition of the sun model a saved figure comes from: 2 counts the
+ * corridor above a window on the common corridor (sg/shade.ts). A figure from
+ * an earlier edition is dropped when the list is read back, and worked out
+ * again the next time the flat is on screen, so the list never shows hours of
+ * sun the flat itself no longer gives.
+ */
+const SUN_EDITION = 2;
 // ── Storage ─────────────────────────────────────────────────────────────────
 
 export type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -162,12 +172,15 @@ function isSaved(x: unknown): x is Saved {
   );
 }
 
+/** A saved flat with its sun dropped if an earlier edition of the sun model worked it out (SUN_EDITION). */
+const current = (s: Saved): Saved => (s.sun && s.sun.edition !== SUN_EDITION ? { ...s, sun: null } : s);
+
 /** What the store holds, read back; anything unreadable or of another version is nothing. */
 export function readStore(raw: string | null): { list: Saved[]; last: Saved | null } {
   try {
     const o = raw ? (JSON.parse(raw) as { v?: unknown; list?: unknown; last?: unknown }) : null;
     if (!o || o.v !== VERSION) return { list: [], last: null };
-    return { list: Array.isArray(o.list) ? o.list.filter(isSaved) : [], last: isSaved(o.last) ? o.last : null };
+    return { list: Array.isArray(o.list) ? o.list.filter(isSaved).map(current) : [], last: isSaved(o.last) ? current(o.last) : null };
   } catch {
     return { list: [], last: null };
   }
@@ -203,7 +216,7 @@ export function flatKey(session: Session): string | null {
 /** The living room's afternoon sun over a year of days (sg/shade.ts sunYear). Null when the flat has no windowed living room. */
 export function afternoonOf(year: readonly DaySun[], room: string | null, placed: boolean): AfternoonSun | null {
   if (!room) return null;
-  const out: AfternoonSun = { months: [], most: 0, month: 5, placed, guess: false };
+  const out: AfternoonSun = { months: [], most: 0, month: 5, placed, guess: false, edition: SUN_EDITION };
   let seen = false;
   year.forEach((d, m) => {
     const r = d.rooms.find((x) => x.room === room);

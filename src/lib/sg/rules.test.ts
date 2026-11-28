@@ -273,10 +273,20 @@ describe('the key', () => {
     expect(l.note).toBeNull();
   });
 
-  it('leaves the shelter out of an older flat and says why', () => {
+  it('leaves the shelter out of an older flat and says what is known: the block came before 1996, so its flats may have none', () => {
     const l = legendFor(plan('newgen-4room-94'), OLD);
     expect(l.keys.map((k) => k.tone)).toEqual(['no', 'yes', 'wet']);
-    expect(l.note).toBe('No household shelter: HDB has built one into every flat since 1996.');
+    expect(l.note).toBe('This block was completed in 1984, before HDB began building a household shelter into every flat in 1996, so its flats may have none.');
+    // Blk 19 Ghim Moh Rd, completed in 1976.
+    expect(legendFor(plan('improved-3room-65'), flatAge(1976, null, 2026)).note).toBe(
+      'This block was completed in 1976, before HDB began building a household shelter into every flat in 1996, so its flats may have none.'
+    );
+  });
+
+  it('with no year to go on, says the layout has none and what HDB says, and nothing about the flat', () => {
+    const l = legendFor(plan('newgen-4room-94'), TYPICAL_OLD);
+    expect(l.note).toBe('This layout has no household shelter. HDB has built one into every flat since 1996.');
+    expect(l.note).not.toMatch(/may have|has one\b/);
   });
 
   it('says a newer flat shown with an older layout has a shelter all the same', () => {

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { boundsOf, centroid, clearAreaSqm, frameOf, offsetPoly, openingsOf, pointInPoly, solidSpans, wallOnEdge } from '../plan/geometry';
 import type { Item, Opening, Plan, Pt, Wall, WallKind } from '../plan/types';
+import { corridorRoofs } from '../sg/shade';
 import { buildField, type LightField } from './field';
 import { LOOKS, bakeFloor, bakeGroundShadow, floorLook, floorUv, lookCanvas, planksAlongY, type FloorLook } from './floorTexture';
 import { withFixtures } from './fixtures';
@@ -38,8 +39,13 @@ export interface WallHit {
 export interface Built {
   root: THREE.Group;
   caps: THREE.Mesh;
-  /** Walls above door heads and the ceiling: seen only from inside, but always casting shadow. */
+  /** Walls above door heads, the ceiling and the corridor above: seen only from inside, but always casting shadow. */
   shell: THREE.Mesh[];
+  /**
+   * The corridor of the storey above, over the plan's common corridor or access balcony, when it has one: the slab
+   * sg/shade.ts stops the sun with. Never seen from above; casts the sun's shadow always; walking, the soffit outside.
+   */
+  roof: THREE.Mesh | null;
   /** The floor and what lies under it: the slab's edge and the table. Never drawn into the floor's own mirror. */
   under: THREE.Object3D[];
   /** The bloom round the windows, seen only under the ceiling. */
@@ -60,6 +66,8 @@ export interface Built {
   tableSize: THREE.Vector2;
   box: THREE.Box3;
   height: number;
+  /** Top of what casts the flat's shadow, metres: the ceiling, or the corridor above where there is one. */
+  top: number;
   /** Thickness of the slab the model stands on, metres. */
   base: number;
   toWorld: (x: number, y: number) => [number, number];
@@ -532,14 +540,38 @@ export function buildFlat(plan: Plan, u: Uniforms, maxAniso: number, mirror?: Mi
   root.add(edge);
 
   // The ceiling faces down, so from above it is culled before it costs anything; it still
-  // casts from both sides, which is what keeps the sun to the windows.
+  // casts from both sides, which is what keeps the sun to the windows. It covers the flat only:
+  // over the corridor stands the corridor above, and over a ledge nothing, as the sun's words have it.
   const ceilMat = shade(new THREE.MeshLambertMaterial({ color: PAL.paint, transparent: true, opacity: 0 }), u, { field: true });
   ceilMat.colorWrite = false;
   ceilMat.depthWrite = false;
   ceilMat.shadowSide = THREE.DoubleSide;
-  const ceiling = new THREE.Mesh(flat(floorPolys, H - 0.004, false, 60), ceilMat);
+  const ceiling = new THREE.Mesh(flat([outer], H - 0.004, false, 60), ceilMat);
   ceiling.castShadow = true;
   root.add(ceiling);
+
+  // The corridor of the storey above, over each corridor the plan draws: the very slab the sun's hours are worked out
+  // with (sg/shade.ts corridorRoofs), so the patch on the floor and the words agree. It is shown and hidden with the
+  // ceiling and drawn as the ceiling is, the same program, only greyer: never from above, so the corridor and the flat
+  // stay in view; from inside, the soffit over the corridor; and always casting the sun's shadow.
+  const over = corridorRoofs(plan);
+  let roof: THREE.Mesh | null = null;
+  if (over.length) {
+    const roofMat = shade(new THREE.MeshLambertMaterial({ color: PAL.soffit, transparent: true, opacity: 0 }), u, { field: true });
+    roofMat.colorWrite = false;
+    roofMat.depthWrite = false;
+    roofMat.shadowSide = THREE.DoubleSide;
+    roof = new THREE.Mesh(
+      boxes(
+        over.map((r) => ({ rect: r.rect, y0: r.under / 1000, y1: r.top / 1000 })),
+        toWorld
+      ),
+      roofMat
+    );
+    roof.castShadow = true;
+    root.add(roof);
+  }
+  const top = Math.max(H, ...over.map((r) => r.top / 1000));
 
   // Soft shadow on the table under the whole model.
   const gs = bakeGroundShadow(plan);
@@ -655,7 +687,8 @@ export function buildFlat(plan: Plan, u: Uniforms, maxAniso: number, mirror?: Mi
   const built: Built = {
     root,
     caps,
-    shell: [heads, ceiling],
+    shell: roof ? [heads, ceiling, roof] : [heads, ceiling],
+    roof,
     under: [...floors, base, edge, ground],
     glow,
     furniture: [furnGlass, lamps],
@@ -668,6 +701,7 @@ export function buildFlat(plan: Plan, u: Uniforms, maxAniso: number, mirror?: Mi
     tableSize: new THREE.Vector2(gs.sizeX / 1000, gs.sizeY / 1000),
     box,
     height: H,
+    top,
     base: BASE,
     toWorld,
     entry: new THREE.Vector3(ex, 0, ez),
@@ -698,6 +732,43 @@ export function buildFlat(plan: Plan, u: Uniforms, maxAniso: number, mirror?: Mi
     }
   };
   return built;
+}
+
+/**
+ * Closed boxes, each a plan rectangle (mm) between two heights (m), every face
+ * wound to its outward normal so the side seen from outside is the front.
+ */
+function boxes(items: { rect: [number, number, number, number]; y0: number; y1: number }[], toWorld: (x: number, y: number) => [number, number]): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const idx: number[] = [];
+  const face = (p: THREE.Vector3[], n: THREE.Vector3) => {
+    const base = pos.length / 3;
+    const e1 = p[1].clone().sub(p[0]);
+    const e2 = p[2].clone().sub(p[0]);
+    const order = e1.cross(e2).dot(n) < 0 ? [0, 3, 2, 1] : [0, 1, 2, 3];
+    for (const i of order) {
+      pos.push(p[i].x, p[i].y, p[i].z);
+      nor.push(n.x, n.y, n.z);
+    }
+    idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  };
+  const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  for (const { rect, y0, y1 } of items) {
+    const [ax, az] = toWorld(Math.min(rect[0], rect[2]), Math.min(rect[1], rect[3]));
+    const [bx, bz] = toWorld(Math.max(rect[0], rect[2]), Math.max(rect[1], rect[3]));
+    face([v(ax, y0, az), v(bx, y0, az), v(bx, y0, bz), v(ax, y0, bz)], v(0, -1, 0));
+    face([v(ax, y1, az), v(bx, y1, az), v(bx, y1, bz), v(ax, y1, bz)], v(0, 1, 0));
+    face([v(ax, y0, az), v(bx, y0, az), v(bx, y1, az), v(ax, y1, az)], v(0, 0, -1));
+    face([v(ax, y0, bz), v(bx, y0, bz), v(bx, y1, bz), v(ax, y1, bz)], v(0, 0, 1));
+    face([v(ax, y0, az), v(ax, y0, bz), v(ax, y1, bz), v(ax, y1, az)], v(-1, 0, 0));
+    face([v(bx, y0, az), v(bx, y0, bz), v(bx, y1, bz), v(bx, y1, az)], v(1, 0, 0));
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setIndex(idx);
+  return g;
 }
 
 /**

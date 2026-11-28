@@ -10,6 +10,7 @@
   import BlockStage from './lib/ui/BlockStage.svelte';
   import Disclosure from './lib/ui/Disclosure.svelte';
   import Dock from './lib/ui/Dock.svelte';
+  import { firstTab, followStage } from './lib/ui/focus';
   import Landing from './lib/ui/Landing.svelte';
   import MapCredit from './lib/ui/MapCredit.svelte';
   import { ms } from './lib/ui/motion';
@@ -94,16 +95,18 @@
     }
     return false;
   }
-  // Focus follows the stage. When the control that had it went with the stage it was on, it goes to the new stage's
-  // heading (or, walking, the way back out), so a keyboard and a screen reader start from the top of what is there.
+  // Focus follows the stage (ui/focus.ts): to the new stage's heading, or walking, the way back out. A control is not
+  // given focus before any key or tap, so a link opened straight into the walk shows no ring, as entering by a tap does;
+  // the first Tab then goes to it.
+  let pressed = false;
+  function press(e: Event): void {
+    if (e instanceof KeyboardEvent && firstTab(document, e, pressed)) e.preventDefault();
+    pressed = true;
+  }
   $effect(() => {
     const stage = session.stage;
     if (stage !== 'landing' && stage !== 'block' && stage !== 'explore' && stage !== 'walk') return;
-    void tick().then(() => {
-      const a = document.activeElement;
-      if (a && a !== document.body && a.isConnected) return;
-      document.querySelector<HTMLElement>('.layer [data-focus]')?.focus({ preventScroll: true });
-    });
+    void tick().then(() => followStage(document, pressed));
   });
   // The flat on screen is the one the poster offers to go back to; a saved flat's facts stay current.
   $effect(() => shortlist.seen(session));
@@ -566,7 +569,8 @@
   if (params.demo || params.postal === DEMO_POSTAL) openPlace(lookupDemo(), asked);
 </script>
 
-<svelte:window bind:innerWidth={vw} bind:innerHeight={vh} />
+<!-- Any key, tap or click (a screen reader's activation arrives as a click) lets focus take a control from then on. -->
+<svelte:window bind:innerWidth={vw} bind:innerHeight={vh} onkeydowncapture={press} onpointerdowncapture={press} onclickcapture={press} />
 
 <div class="stage" data-stage={session.stage}>
   <div class="sky" bind:this={sky}></div>

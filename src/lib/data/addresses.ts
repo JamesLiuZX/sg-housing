@@ -11,7 +11,7 @@
  * block can still be found by its postal code and block number.
  */
 
-import { indexUrl } from './blocks';
+import { indexUrl, notFromDisk, onDisk } from './blocks';
 import { getJson, unavailable, untilAborted } from './http';
 import { decodeNumbers } from './shard';
 import type { AddressHit, Result } from './types';
@@ -169,18 +169,21 @@ let request: { url: string; book: Promise<Result<AddressBook>> } | null = null;
  * The address list, fetched once a visit and shared by every caller; the
  * browser's HTTP cache keeps it across visits. A failure is not kept, so the
  * next keystroke tries again. `unavailable` (service `blocks`) when the file
- * cannot be had: offline, in the single-file preview, or a broken deploy.
+ * cannot be had: offline, in the single-file preview, or a broken deploy;
+ * from a page opened from disk without asking at all (blocks.ts onDisk).
  */
 export function loadAddresses(signal?: AbortSignal): Promise<Result<AddressBook>> {
   const url = indexUrl('addresses.json');
   if (!request || request.url !== url) {
-    const book = getJson(url, { service: 'blocks', sameOrigin: true, retries: 1 }).then((r): Result<AddressBook> => {
-      if (!r.ok) return r.result;
-      const list = isAddressFile(r.body) ? decodeAddresses(r.body) : null;
-      if (!list) return unavailable('blocks', 'bad-response', 'addresses.json is not a version 1 address list');
-      const file = r.body as AddressFile;
-      return { status: 'ok', data: bookOf(list, file.built ?? null, file.streets), fetchedAt: Date.now() };
-    });
+    const book = onDisk(url)
+      ? Promise.resolve(notFromDisk(url))
+      : getJson(url, { service: 'blocks', sameOrigin: true, retries: 1 }).then((r): Result<AddressBook> => {
+          if (!r.ok) return r.result;
+          const list = isAddressFile(r.body) ? decodeAddresses(r.body) : null;
+          if (!list) return unavailable('blocks', 'bad-response', 'addresses.json is not a version 1 address list');
+          const file = r.body as AddressFile;
+          return { status: 'ok', data: bookOf(list, file.built ?? null, file.streets), fetchedAt: Date.now() };
+        });
     const mine = { url, book };
     request = mine;
     void book.then((r) => {

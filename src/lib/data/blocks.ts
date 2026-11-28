@@ -22,7 +22,7 @@ import {
   type Manifest,
   type Shard
 } from './shard';
-import type { Block, Bounds, Neighbour, Part, Result, XY } from './types';
+import type { Block, Bounds, Neighbour, Part, Result, Unavailable, XY } from './types';
 
 export interface LoadBlockOptions {
   signal?: AbortSignal;
@@ -45,6 +45,27 @@ export function configureBlocks(options: { baseUrl?: string | null }): void {
 /** Where a file of the index is served: the sector files, the manifest and the address list. */
 export function indexUrl(file: string): string {
   return `${base ?? `${import.meta.env.BASE_URL}blocks/`}${file}`;
+}
+
+/**
+ * Whether a bundled file sits beside a page opened from disk: the single-file
+ * build opened as a file. A browser will not fetch a file: address (Chromium
+ * refuses it and says so in the console), so the loaders do not ask, and
+ * answer as a failed request does. A page served over http(s) is not touched.
+ */
+export function onDisk(url: string): boolean {
+  const page = globalThis.location?.href;
+  if (!page) return false;
+  try {
+    return new URL(url, page).protocol === 'file:';
+  } catch {
+    return false;
+  }
+}
+
+/** What a loader answers for a file it did not ask for (onDisk): what a request the browser refused comes back as. */
+export function notFromDisk(url: string): Unavailable {
+  return unavailable('blocks', 'network', `not fetched from a page opened from disk: ${url}`);
 }
 
 /** A shard decoded and ready to search. */
@@ -84,11 +105,14 @@ export function prepareSector(shard: Shard): LoadedSector {
 function loadSector(sector: string): Promise<Result<LoadedSector>> {
   let p = sectors.get(sector);
   if (!p) {
-    p = getJson(indexUrl(`${sector}.json`), { service: 'blocks', sameOrigin: true, retries: 1 }).then((r): Result<LoadedSector> => {
-      if (!r.ok) return r.result;
-      if (!isShard(r.body)) return unavailable('blocks', 'bad-response', `${sector}.json is not a version 1 shard`);
-      return { status: 'ok', data: prepareSector(r.body), fetchedAt: Date.now() };
-    });
+    const url = indexUrl(`${sector}.json`);
+    p = onDisk(url)
+      ? Promise.resolve(notFromDisk(url))
+      : getJson(url, { service: 'blocks', sameOrigin: true, retries: 1 }).then((r): Result<LoadedSector> => {
+          if (!r.ok) return r.result;
+          if (!isShard(r.body)) return unavailable('blocks', 'bad-response', `${sector}.json is not a version 1 shard`);
+          return { status: 'ok', data: prepareSector(r.body), fetchedAt: Date.now() };
+        });
     sectors.set(sector, p);
     void p.then((r) => {
       if (r.status !== 'ok') sectors.delete(sector);
@@ -104,11 +128,14 @@ function loadSector(sector: string): Promise<Result<LoadedSector>> {
  */
 export function loadBlockIndexInfo(signal?: AbortSignal): Promise<Result<Manifest>> {
   if (!manifestRequest) {
-    manifestRequest = getJson(indexUrl('manifest.json'), { service: 'blocks', sameOrigin: true, retries: 1 }).then((r): Result<Manifest> => {
-      if (!r.ok) return r.result;
-      if (!isManifest(r.body)) return unavailable('blocks', 'bad-response', 'manifest.json is not a version 1 manifest');
-      return { status: 'ok', data: r.body, fetchedAt: Date.now() };
-    });
+    const url = indexUrl('manifest.json');
+    manifestRequest = onDisk(url)
+      ? Promise.resolve(notFromDisk(url))
+      : getJson(url, { service: 'blocks', sameOrigin: true, retries: 1 }).then((r): Result<Manifest> => {
+          if (!r.ok) return r.result;
+          if (!isManifest(r.body)) return unavailable('blocks', 'bad-response', 'manifest.json is not a version 1 manifest');
+          return { status: 'ok', data: r.body, fetchedAt: Date.now() };
+        });
     const mine = manifestRequest;
     void mine.then((r) => {
       if (r.status !== 'ok' && manifestRequest === mine) manifestRequest = null;

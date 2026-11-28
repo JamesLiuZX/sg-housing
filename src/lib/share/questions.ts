@@ -1,12 +1,13 @@
 import { firstResales, MOP_YEARS, SOURCES as RULES } from '../sg/buying';
 import { viewQuestion } from '../sg/outlook';
 import { verdictFor } from '../sg/rules';
+import { isCorridorAbove } from '../sg/shade';
 import { clock } from '../sg/solar';
 import { MONTHS_LONG } from '../ui/format';
 import { monthYear, money, sqmText, storeyRange, threeOf, typeWords } from '../ui/place';
 import { leaseEndWords, leaseOf, onStorey, thisMonth, typeSales, yearsMonths } from '../ui/sales';
 import type { Session } from '../ui/session.svelte';
-import { duration } from '../ui/sunText';
+import { blockerName, duration } from '../ui/sunText';
 import { compassWords, placeName, wallWhere } from './words';
 
 /**
@@ -104,9 +105,16 @@ export function questionsFor(session: Session, now: Date = new Date()): Asked[] 
     const [a, b] = first;
     const part = (a + b) / 2 < 13 * 60 ? 'morning' : 'afternoon';
     const model = placed ? 'A sun model of the block' : 'A sun model of this layout';
+    // The living room's windows all on the common corridor, and the corridor above keeping sun from them: the model counts it, and says so.
+    const glass = living ? session.shade.windows.filter((w) => w.room === living.id) : [];
+    const above =
+      glass.length && glass.every((w) => w.roof)
+        ? year.flatMap((d) => d.rooms.find((r) => r.room === living!.id)?.shaded ?? []).find((s) => isCorridorAbove(s.by))?.by
+        : undefined;
+    const counting = above ? `, counting ${blockerName(above)} ${glass.length > 1 ? 'its windows' : 'its window'} in this layout,` : '';
     let text = sunny.living
-      ? `Does ${sunny.name} get the ${part} sun? ${model} has direct sun coming in from about ${clock(a)} in ${MONTHS_LONG[month]}, up to ${duration(minutes)} a day.`
-      : `Which rooms get direct sun? ${model} has none in the living room, and ${sunny.name} getting it from about ${clock(a)} in ${MONTHS_LONG[month]}.`;
+      ? `Does ${sunny.name} get the ${part} sun? ${model}${counting} has direct sun coming in from about ${clock(a)} in ${MONTHS_LONG[month]}, up to ${duration(minutes)} a day.`
+      : `Which rooms get direct sun? ${model} has none in the living room${above ? `, under ${blockerName(above)} in this layout` : ''}, and ${sunny.name} getting it from about ${clock(a)} in ${MONTHS_LONG[month]}.`;
     // When to come, this month, to see the most of it.
     const peak = year[now.getMonth()]?.peak;
     if (peak) text += ` Could I view it at about ${clock(peak.minutes)}, when the most sun comes in this month?`;

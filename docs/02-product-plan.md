@@ -242,7 +242,7 @@ The assumptions in research section 9 get tested with five users each as soon as
 | 2 | Lead audience for launch | Decided: buyers first; contact card for sellers and agents as a secondary feature | Done |
 | 3 | Hosting | Decided: Vercel. The project is linked to this repository, so every push to `main` deploys (README, Hosting); to deploy otherwise, connect the repository in Vercel or give a token. GitHub Pages is no longer used | Done |
 | 4 | Telegram bot | Create one in BotFather, then set `VITE_TELEGRAM_APP` in the Vercel project (README, Telegram) | When Telegram is wanted |
-| 5 | API key for floor plan reading | An Anthropic API key held as a server secret | Milestone 5 |
+| 5 | API key for floor plan reading | A vision model's API key held as a server secret | Milestone 5 |
 | 6 | Five real users | A BTO Telegram group you are in, or friends house-hunting, and one or two agents | Now |
 | 7 | Per-flat link previews | Done: a Vercel function draws each flat's card from its block's footprint | Done |
 | 8 | The aerial photograph under the block | SLA's go-ahead to show OneMap's aerial imagery; until then Blk shows the drawn street map only | Before it is offered |

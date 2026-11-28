@@ -10,8 +10,8 @@
    * hour on a light spring; once the finger moves, the sun is held under it.
    *
    * On the horizon lies the day strip: solid where some room has direct sun,
-   * hatched where a block round the flat keeps the sun out of every room it
-   * would reach (sg/shade.ts). The knob's drop line lands on it, so the moment
+   * hatched where a block round the flat, or the corridor above, keeps the sun
+   * out of every room it would reach (sg/shade.ts). The knob's drop line lands on it, so the moment
    * reads against the day. A block with no side chosen yet has no flat to
    * speak of, so there it is left out.
    */
@@ -200,7 +200,7 @@
     stroke: var(--line);
     stroke-width: 1;
   }
-  /* The day strip: sun in the flat, and sun a block keeps out. */
+  /* The day strip: sun in the flat, and sun a block or the corridor above keeps out. */
   .lit {
     fill: var(--sun);
   }

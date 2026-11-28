@@ -9,13 +9,13 @@ import {
   ok,
   roadName,
   saleWords,
-  salesAt,
   storeyTag,
   storeysOf,
   typeWords,
   usualOption,
   usualStorey
 } from './place';
+import { onStorey, typeSales } from './sales';
 
 describe('words for a place', () => {
   it('writes roads, storeys, prices and types the way they are written here', () => {
@@ -43,10 +43,11 @@ describe('words for a place', () => {
 
   it('finds the sales on a storey and says them plainly', () => {
     const d = lookupDemo();
-    const sales = salesAt(ok(d.resales), 25);
+    // A storey's sales are read from every sale on record (sales.ts), never from the 30 newest alone.
+    const sales = typeSales(ok(d.resales), null).filter((s) => onStorey(s, 25));
     expect(sales.length).toBeGreaterThan(0);
     expect(saleWords(sales[0])).toEqual({ where: '#25 to #27 · 3-room · 69 m²', what: 'S$890,000 · Sep 2026' });
-    expect(salesAt(ok(d.resales), 1)).toEqual([]);
+    expect(typeSales(ok(d.resales), null).filter((s) => onStorey(s, 1))).toEqual([]);
     // The latest sale was on #25 to #27, so the stage opens in the middle of it.
     expect(usualStorey(d, 30)).toBe(26);
   });

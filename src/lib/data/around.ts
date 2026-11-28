@@ -14,6 +14,7 @@
  * not in the file: live.ts reads it while it is wanted.
  */
 
+import { notFromDisk, onDisk } from './blocks';
 import { getJson, unavailable, untilAborted } from './http';
 import { localFrame } from './shard';
 import type { Result } from './types';
@@ -454,15 +455,19 @@ export function aroundUrl(): string {
 /**
  * The file, fetched once a visit and shared by every caller. A failure is not
  * kept, so opening Nearby again tries again. `unavailable` (service `blocks`)
- * offline, in the single-file preview, or on a broken deploy.
+ * offline, in the single-file preview, or on a broken deploy; from a page
+ * opened from disk without asking at all (blocks.ts onDisk).
  */
 export function loadAround(signal?: AbortSignal): Promise<Result<AroundFile>> {
   if (!request) {
-    const mine = getJson(aroundUrl(), { service: 'blocks', sameOrigin: true, retries: 1 }).then((r): Result<AroundFile> => {
-      if (!r.ok) return r.result;
-      if (!isAroundFile(r.body)) return unavailable('blocks', 'bad-response', `places.json is not a version ${AROUND_VERSION} file`);
-      return { status: 'ok', data: r.body, fetchedAt: Date.now() };
-    });
+    const url = aroundUrl();
+    const mine = onDisk(url)
+      ? Promise.resolve(notFromDisk(url))
+      : getJson(url, { service: 'blocks', sameOrigin: true, retries: 1 }).then((r): Result<AroundFile> => {
+          if (!r.ok) return r.result;
+          if (!isAroundFile(r.body)) return unavailable('blocks', 'bad-response', `places.json is not a version ${AROUND_VERSION} file`);
+          return { status: 'ok', data: r.body, fetchedAt: Date.now() };
+        });
     request = mine;
     void mine.then((r) => {
       if (r.status !== 'ok' && request === mine) request = null;

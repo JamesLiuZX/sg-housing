@@ -231,7 +231,7 @@ export interface BlockHeight {
   blk: string;
   /** Street as HDB spells it, e.g. "CLEMENTI AVE 3". */
   street: string;
-  /** Highest floor level, as HDB records it; for a car park, its parking decks. */
+  /** Highest floor level, as HDB Property Information records it (max_floor_lvl); a car park's too, which HDB's car park list counts in decks its own way. */
   storeys: number;
   kind: BuildingKind;
 }

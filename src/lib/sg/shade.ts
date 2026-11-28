@@ -2,19 +2,20 @@ import { deepestPoint, flatsInPlan } from '../data/facades';
 import type { Block, BuildingKind, Facade, Part, XY } from '../data/types';
 import { mainFacade } from '../plan/facing';
 import { centroid, frameOf, pointInPoly } from '../plan/geometry';
-import type { Plan } from '../plan/types';
+import type { Opening, Plan, Slab } from '../plan/types';
 import { MEANINGFUL_REACH, sunAt, sunReach, windowAspects, type RoomSun, type Sun, type SunDate, type WindowAspect } from './solar';
 
 /**
- * Shade from the blocks round a flat.
+ * Shade from the blocks round a flat, and from the corridor above it.
  *
  * Blk knows what no listing says: the flat's block as HDB surveyed it, the
  * HDB buildings round it with their storeys, the storey the flat is on and
  * the side it looks out of. From those this answers, for any moment, whether
- * direct sun reaches each window or is stopped on its way by a neighbouring
- * building or by another part of the flat's own block; and from that, room by
- * room, the day's hours of direct sun, the year's, who does the blocking, and
- * when to view the flat to see its worst sun.
+ * direct sun reaches each window or is stopped on its way: by the corridor
+ * of the storey above, over a window that opens onto the common corridor, by
+ * a neighbouring building, or by another part of the flat's own block; and
+ * from that, room by room, the day's hours of direct sun, the year's, what
+ * does the blocking, and when to view the flat to see its worst sun.
  *
  *   const scene = shadeScene({ block, storeys, storeysKnown, neighbourStoreys, plan, bearing, storey, facade, along });
  *   windowsAt(scene, sunAt(date, 17 * 60));   // each window: lit share, and what stops the sun
@@ -30,10 +31,36 @@ import { MEANINGFUL_REACH, sunAt, sunReach, windowAspects, type RoomSun, type Su
  * and a parapet on blocks of flats and car parks.
  *
  * What is counted: the buildings in HDB's footprint data within 150 m of the
- * block and in its postal sector (the block index's neighbours). What is not:
- * buildings that are not HDB's, trees, anything across a sector boundary,
- * and the fins, ledges and bays right beside the flat, which belong to the
- * typical layout standing in for it rather than to this block.
+ * block and in its postal sector (the block index's neighbours); and, over a
+ * window that opens onto the layout's common corridor or access balcony
+ * (onCorridor), the corridor of the storey above (corridorRoofs): a floor
+ * slab FLOOR_SLAB thick over the same ground as this storey's corridor, its
+ * top one storey up. It is met where the line from each tested point of the
+ * glass to the sun really passes through it, so a low sun still comes in
+ * under its edge and a sun along the corridor has the longer way under it.
+ * In a block it runs on along the side the flat stands on (runAlong). On the
+ * top storey of a block whose storeys are on record no storey stands above,
+ * and the same slab is the roof over the corridor, named as such. Its
+ * parapet is left out: every point tested stands above the parapet, and a
+ * line rising to the sun cannot come down to it, which a test holds every
+ * layout to. The model draws the same slab and casts its shadow
+ * (engine/build.ts). What is not counted: buildings that are not HDB's,
+ * trees, anything across a sector boundary, and the fins, ledges and bays
+ * right beside the flat, whether the block's own footprint has them or the
+ * typical layout does.
+ *
+ * Why the corridor is counted when the fins and ledges are not, though it is
+ * the typical layout's too: it changes the hours by far the most. In an older
+ * corridor block the living room, and often a bedroom, have their windows on
+ * the corridor, and the floor above it, 1.2 to 1.5 m deep over the glass,
+ * lets the sun in only while it is low in front of them: on the 3-room
+ * Improved layout, below about 30 to 40 degrees seen square to the wall.
+ * Left out, such a flat was given most of the day's sun in exactly those
+ * rooms. A fin or an air-con ledge beside a window takes a low sun off it
+ * from one side only, for minutes. And where a window opens onto the
+ * corridor in the layout, the app already says so and asks the person to
+ * check it in the real flat (outlook.ts), so the hours this takes away rest
+ * on something the person is told.
  *
  * A neighbour whose storeys are not on HDB's record yet stands at the height
  * the model gives it, and every answer it could change says so (`guess`).
@@ -47,6 +74,13 @@ export const GROUND_STOREY = 3.6;
 export const STOREY_HEIGHT = 2.8;
 /** Parapet round a roof of flats or a car park's top deck, metres (engine/site.ts). */
 export const PARAPET = 1.1;
+/**
+ * The floor slab between storeys, metres: floor to floor, STOREY_HEIGHT, less
+ * the layouts' 2.6 m floor to ceiling. The corridor of the storey above is a
+ * slab this thick, its top that storey's floor, its underside level with this
+ * flat's ceiling.
+ */
+export const FLOOR_SLAB = 0.2;
 /** Storeys the model gives a neighbour whose height is not known: a typical older slab block (engine/site.ts). */
 export const TYPICAL_STOREYS = 12;
 /**
@@ -204,6 +238,18 @@ export interface Placing {
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /**
+ * A plan offset (right, down the page) as ground (east, north), unit for
+ * unit, for a plan whose top faces `bearing`; and back, since the matrix is
+ * its own inverse.
+ */
+function turned(bearing: number): (dx: number, dz: number) => XY {
+  const yaw = bearing * DEG;
+  const cos = Math.cos(yaw);
+  const sin = Math.sin(yaw);
+  return (dx, dz) => [dx * cos - dz * sin, -dx * sin - dz * cos];
+}
+
+/**
  * The flat on `storey` with its window side against `facade`, `along` of the
  * way from its `a` end, turned to `bearing` (the bearing of plan-up, as
  * Session.bearing and northForFacing give it). The same sums as
@@ -211,10 +257,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
  */
 export function placeFlat(plan: Plan, bearing: number, facade: Facade, along: number, storey: number): Placing {
   const yaw = bearing * DEG;
-  const cos = Math.cos(yaw);
-  const sin = Math.sin(yaw);
-  // A plan offset (right, down the page) as ground (east, north), and back: the matrix is its own inverse.
-  const rot = (dx: number, dz: number): XY => [dx * cos - dz * sin, -dx * sin - dz * cos];
+  const rot = turned(bearing);
 
   // The middle of the outer face of the flat's window side, plan mm.
   const main = mainFacade(plan);
@@ -264,6 +307,183 @@ export function placeFlat(plan: Plan, bearing: number, facade: Facade, along: nu
   };
 }
 
+// ── The corridor above ──────────────────────────────────────────────────────
+
+/** Points across a window, as shares of its width, and how far beyond the wall's outer face they are tested, mm. */
+const PROBES = [0.1, 0.3, 0.5, 0.7, 0.9];
+const BEYOND = 300;
+
+/** The floor outside the flat that neighbours walk along: the plan's common corridor or access balcony (plan/types.ts Slab). */
+export function corridorSlab(id: string): boolean {
+  return /corridor|access/i.test(id);
+}
+
+/**
+ * The common corridor or access balcony a window opens onto: the slab that
+ * most of the ground just outside its glass is, when most of it is one. Null
+ * for a door, or a window that opens elsewhere.
+ */
+function corridorOf(plan: Plan, o: Opening | undefined): Slab | null {
+  if (!o || o.type !== 'window') return null;
+  const wall = plan.walls.find((w) => w.id === o.wall);
+  const slabs = plan.slabs.filter((s) => corridorSlab(s.id));
+  if (!wall || !slabs.length) return null;
+  const f = frameOf(wall);
+  // Outward is whichever side of the wall is not the room the window lights (solar.ts windowAspects).
+  const room = plan.rooms.find((r) => r.id === o.room);
+  const mid = o.at + o.w / 2;
+  const mx = wall.a[0] + f.dx * mid;
+  const my = wall.a[1] + f.dy * mid;
+  const inward = room && pointInPoly(mx + f.nx * 400, my + f.ny * 400, room.poly) ? 1 : -1;
+  const reach = wall.t / 2 + BEYOND;
+  const on = new Map<Slab, number>();
+  let all = 0;
+  for (const u of PROBES) {
+    const a = o.at + o.w * u;
+    const x = wall.a[0] + f.dx * a - f.nx * inward * reach;
+    const y = wall.a[1] + f.dy * a - f.ny * inward * reach;
+    const s = slabs.find(({ rect: [x0, y0, x1, y1] }) => x >= Math.min(x0, x1) && x <= Math.max(x0, x1) && y >= Math.min(y0, y1) && y <= Math.max(y0, y1));
+    if (!s) continue;
+    on.set(s, (on.get(s) ?? 0) + 1);
+    all++;
+  }
+  if (all / PROBES.length < 0.5) return null;
+  return [...on].reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+}
+
+/**
+ * Whether a window opens onto the common corridor or access balcony that
+ * neighbours walk along: most of the ground just outside its glass is the
+ * corridor the plan draws. Older corridor flats have bedroom and living room
+ * windows on it; a flat off a lift lobby has none.
+ */
+export function onCorridor(plan: Plan, o: Opening | undefined): boolean {
+  return corridorOf(plan, o) !== null;
+}
+
+/** The corridor or access balcony of the storey above, or on the top storey the roof over this one, as what stops the sun at a window. */
+export interface CorridorAbove {
+  /**
+   * What stands over this storey's corridor: the next storey's, as the plan
+   * calls this one, or on the top storey of a block whose storeys are on
+   * record, its roof. A sentence names it "the corridor above", "the access
+   * balcony above" or "the roof above".
+   */
+  above: 'corridor' | 'access balcony' | 'roof';
+}
+
+/** What can stand between a window and the sun: a building, or the corridor above. */
+export type Blocker = Building | CorridorAbove;
+
+export function isCorridorAbove(b: Blocker): b is CorridorAbove {
+  return 'above' in b;
+}
+
+/** One key for each thing that stops the sun, to tell one from another: a building's postal code, or the corridor above. */
+export function blockerKey(b: Blocker): string {
+  return isCorridorAbove(b) ? `above:${b.above}` : b.postal;
+}
+
+/**
+ * The floor of the storey above over one of the plan's corridor slabs: the
+ * same ground as this storey's, FLOOR_SLAB thick, its top one storey up.
+ * Plan millimetres across, and millimetres above this flat's floor.
+ */
+export interface CorridorRoof {
+  /** The slab of this storey it stands over (plan/types.ts Slab). */
+  slab: string;
+  /** What the plan calls that slab: the common corridor or an access balcony. */
+  kind: 'corridor' | 'access balcony';
+  rect: [number, number, number, number];
+  under: number;
+  top: number;
+  by: CorridorAbove;
+  /** Run on along the side of the block the flat stands on (runAlong); false where it is the stretch the layout draws. */
+  run: boolean;
+}
+
+/** The corridor above each of the plan's corridor slabs, in the plan's order: what the sun meets here and the model draws (engine/build.ts). */
+export function corridorRoofs(plan: Plan): CorridorRoof[] {
+  const top = Math.round(STOREY_HEIGHT * 1000);
+  const under = Math.round((STOREY_HEIGHT - FLOOR_SLAB) * 1000);
+  return plan.slabs
+    .filter((s) => corridorSlab(s.id))
+    .map((s) => {
+      const kind = /access/i.test(s.id) ? 'access balcony' : 'corridor';
+      return { slab: s.id, kind, rect: s.rect, under, top, by: { above: kind }, run: false };
+    });
+}
+
+/** Within this, as the sine of an angle, the side of the block runs straight across or straight down the plan. */
+const SQUARE = 0.01;
+/** A corridor whose rectangle comes this near the line of the side the flat stands on, mm, lies along that side. */
+const AGAINST_SIDE = 500;
+
+/**
+ * The corridor above, run on along the side of the block the flat stands on.
+ * The plan draws a corridor only across the flat's own frontage, with half a
+ * metre to spare; in a corridor block it runs on past the neighbours' doors
+ * to the ends of that side, and a sun that comes along it, low in the east
+ * or the west, meets the stretch in front of the next flat before it can
+ * reach this flat's glass. So a corridor that lies along the side is taken
+ * to run from one end of it to the other. One that does not keeps the
+ * stretch the layout draws, as does the typical flat, which is in no block.
+ * The model draws only that stretch (engine/build.ts); what the rest takes
+ * off a window reaches the picture as the neighbours' shade does, through
+ * shutWindows.
+ */
+function runAlong(roof: CorridorRoof, placing: Placing, facade: Facade): CorridorRoof {
+  const a = placing.toPlan(facade.a[0], facade.a[1]);
+  const b = placing.toPlan(facade.b[0], facade.b[1]);
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  if (len < 1) return roof;
+  // Which way the side runs on the plan: 0 across the page, 1 down it.
+  const along = Math.abs(b[1] - a[1]) / len < SQUARE ? 0 : Math.abs(b[0] - a[0]) / len < SQUARE ? 1 : null;
+  if (along === null) return roof;
+  const across = along === 0 ? 1 : 0;
+  const [x0, y0, x1, y1] = roof.rect;
+  const lo = [Math.min(x0, x1), Math.min(y0, y1)];
+  const hi = [Math.max(x0, x1), Math.max(y0, y1)];
+  const line = (a[across] + b[across]) / 2;
+  if (line < lo[across] - AGAINST_SIDE || line > hi[across] + AGAINST_SIDE) return roof;
+  lo[along] = Math.min(lo[along], a[along], b[along]);
+  hi[along] = Math.max(hi[along], a[along], b[along]);
+  return { ...roof, rect: [lo[0], lo[1], hi[0], hi[1]], run: true };
+}
+
+/**
+ * Whether the corridor above stands between a point of the glass and the sun.
+ * The point is on the plan with its height above the floor, mm; the sun lies
+ * along (vx, vy) on the plan, a unit vector, and rises `tan` per unit across
+ * it. The line toward it is followed through the slab's real rectangle: it is
+ * stopped when, somewhere over the rectangle, it is between the slab's
+ * underside and its top. A low sun passes under the slab's edge; a sun that
+ * comes along the corridor stays under it for longer and rises into it
+ * sooner, unless it leaves by an end of the rectangle first.
+ */
+export function underRoof(roof: CorridorRoof, p: readonly [number, number, number], vx: number, vy: number, tan: number): boolean {
+  if (tan <= 0 || p[2] >= roof.top) return false;
+  const [x0, y0, x1, y1] = roof.rect;
+  // Where along the line it is over the rectangle, mm across the plan...
+  let t0 = 0;
+  let t1 = Infinity;
+  for (const [q, v, lo, hi] of [
+    [p[0], vx, Math.min(x0, x1), Math.max(x0, x1)],
+    [p[1], vy, Math.min(y0, y1), Math.max(y0, y1)]
+  ]) {
+    if (Math.abs(v) < 1e-12) {
+      if (q < lo || q > hi) return false;
+      continue;
+    }
+    const a = (lo - q) / v;
+    const b = (hi - q) / v;
+    t0 = Math.max(t0, Math.min(a, b));
+    t1 = Math.min(t1, Math.max(a, b));
+  }
+  // ...and where it is between the slab's underside and its top.
+  return Math.max(t0, (roof.under - p[2]) / tan) < Math.min(t1, (roof.top - p[2]) / tan);
+}
+
 /** A window of the flat, as the sun sees it. */
 export interface ShadeWindow {
   /** The opening's id in the plan. */
@@ -276,6 +496,10 @@ export interface ShadeWindow {
   area: number;
   /** Points on the outside of the glass: metres east, north, and up from the ground. Empty for a flat in no block. */
   points: [number, number, number][];
+  /** The same points on the plan: mm across and down the page, and mm above the flat's floor. */
+  glass: [number, number, number][];
+  /** The corridor of the storey above, when the window opens onto the common corridor or access balcony (onCorridor); else null. */
+  roof: CorridorRoof | null;
 }
 
 /** Everything needed to say whether the sun reaches each window of one flat. */
@@ -283,11 +507,13 @@ export interface ShadeScene {
   windows: ShadeWindow[];
   /** What stands round the flat, its own block first, then the neighbours, nearest first. Empty for a flat in no block. */
   buildings: Building[];
-  /** False for a flat in no block: then nothing round it is counted. */
+  /** False for a flat in no block: then nothing round it is counted, only the corridor above its own windows. */
   placed: boolean;
   obstacles: Obstacle[];
   /** Where a ray from a window leaves the flat's own near zone, metres along it. */
   exit(p: readonly [number, number, number], ux: number, uy: number): number;
+  /** A ground direction (east, north) as a plan direction (x right, y down), unit for unit: the plan as it is turned. */
+  dirToPlan(e: number, n: number): XY;
 }
 
 export interface ShadeInput {
@@ -308,25 +534,25 @@ export interface ShadeInput {
   along: number;
 }
 
-/** The windows of a plan turned to `bearing`, with nothing placed round them: the typical flat. */
+/** The windows of a plan turned to `bearing`, with nothing placed round them: the typical flat, with only its own corridor above counted. */
 export function openScene(plan: Plan, bearing: number): ShadeScene {
-  const windows: ShadeWindow[] = [];
-  for (const aspect of windowAspects(plan, bearing)) {
-    const o = plan.openings.find((x) => x.id === aspect.id)!;
-    windows.push({ id: o.id, room: aspect.room, aspect, area: glass(plan, o), points: [] });
-  }
-  return { windows, buildings: [], placed: false, obstacles: [], exit: () => 0 };
+  const rot = turned(bearing);
+  return { windows: planWindows(plan, bearing, corridorRoofs(plan)), buildings: [], placed: false, obstacles: [], exit: () => 0, dirToPlan: (e, n) => rot(e, n) };
 }
 
-function glass(plan: Plan, o: Plan['openings'][number]): number {
+function glassArea(plan: Plan, o: Plan['openings'][number]): number {
   return (o.w / 1000) * (((o.head ?? plan.height) - (o.sill ?? 0)) / 1000);
 }
 
-/** The flat in its block, with the buildings round it. */
-export function shadeScene(input: ShadeInput): ShadeScene {
-  const { plan, bearing } = input;
-  const placing = placeFlat(plan, bearing, input.facade, input.along, input.storey);
+/**
+ * Each window of a plan turned to `bearing`, in the plan's order: the points
+ * of its glass that are tested, on the plan, just off the outer face of the
+ * wall, and the corridor above it, of `over`, if it opens onto one. Nothing
+ * placed yet.
+ */
+function planWindows(plan: Plan, bearing: number, over: CorridorRoof[]): ShadeWindow[] {
   const aspects = new Map(windowAspects(plan, bearing).map((a) => [a.id, a]));
+  const roofs = new Map(over.map((r) => [r.slab, r]));
   const windows: ShadeWindow[] = [];
   for (const o of plan.openings) {
     const aspect = aspects.get(o.id);
@@ -344,15 +570,35 @@ export function shadeScene(input: ShadeInput): ShadeScene {
     const oy = -f.ny * inward * off;
     const sill = o.sill ?? 0;
     const head = o.head ?? plan.height;
-    const points: [number, number, number][] = [];
+    const glass: [number, number, number][] = [];
     for (const u of ACROSS) {
       for (const v of UP) {
         const a = (u - 0.5) * o.w;
-        const [e, n] = placing.toGround(px + f.dx * a + ox, py + f.dy * a + oy);
-        points.push([e, n, placing.floor + (sill + (head - sill) * v) / 1000]);
+        glass.push([px + f.dx * a + ox, py + f.dy * a + oy, sill + (head - sill) * v]);
       }
     }
-    windows.push({ id: o.id, room: aspect.room, aspect, area: glass(plan, o), points });
+    const slab = corridorOf(plan, o);
+    windows.push({ id: o.id, room: aspect.room, aspect, area: glassArea(plan, o), points: [], glass, roof: slab ? (roofs.get(slab.id) ?? null) : null });
+  }
+  return windows;
+}
+
+/** The flat in its block, with the buildings round it. */
+export function shadeScene(input: ShadeInput): ShadeScene {
+  const { plan, bearing } = input;
+  const placing = placeFlat(plan, bearing, input.facade, input.along, input.storey);
+  // On the top storey of a block whose storeys are on record, no storey stands above: the roof covers the corridor instead.
+  const roofed = input.storeysKnown && input.storey >= input.storeys;
+  const windows = planWindows(
+    plan,
+    bearing,
+    corridorRoofs(plan).map((r) => runAlong(roofed ? { ...r, by: { above: 'roof' } } : r, placing, input.facade))
+  );
+  for (const w of windows) {
+    w.points = w.glass.map(([x, y, h]): [number, number, number] => {
+      const [e, n] = placing.toGround(x, y);
+      return [e, n, placing.floor + h / 1000];
+    });
   }
 
   // The flat's near zone: its plan's box, NEAR metres larger all round, in plan mm.
@@ -384,7 +630,7 @@ export function shadeScene(input: ShadeInput): ShadeScene {
   };
 
   const obstacles = buildingsOf(input);
-  return { windows, buildings: obstacles.map((o) => o.b), placed: true, obstacles, exit };
+  return { windows, buildings: obstacles.map((o) => o.b), placed: true, obstacles, exit, dirToPlan: placing.dirToPlan };
 }
 
 // ── The sun's way to a window ───────────────────────────────────────────────
@@ -461,8 +707,8 @@ export interface WindowSun {
   reach: number;
   /** Share of the window the sun gets to, 0 to 1; 0 when the sun is not in front of it. */
   lit: number;
-  /** What stops the sun at most of the window, when something does. */
-  by: Building | null;
+  /** What stops the sun at most of the window, when something does: the corridor above, or a building. */
+  by: Blocker | null;
   /** The answer would change with a neighbour's estimated height. */
   guess: boolean;
   /** Direct sun through this glass, as a share of the sun's full strength on a square metre square to it: area × lit × incidence × clear-sky strength. */
@@ -489,24 +735,36 @@ export function windowsAt(scene: ShadeScene, sun: Sun): WindowSun[] {
   const uy = Math.cos(sun.azimuth);
   const tan = Math.tan(sun.altitude);
   const strength = beam(sun.altitude);
+  // The sun's way across the plan, for the corridor above.
+  const [vx, vy] = scene.dirToPlan(ux, uy);
   return scene.windows.map((w): WindowSun => {
     const reach = up ? sunReach(w.aspect, sun) : 0;
     if (reach <= 0) return { id: w.id, room: w.room, reach: 0, lit: 0, by: null, guess: false, gain: 0 };
     const incidence = Math.cos(sun.altitude) * Math.cos(sun.azimuth - w.aspect.bearing * DEG);
-    if (!scene.placed || !w.points.length) return { id: w.id, room: w.room, reach, lit: 1, by: null, guess: false, gain: w.area * incidence * strength };
+    const around = scene.placed && w.points.length > 0;
+    if (!around && !w.roof) return { id: w.id, room: w.room, reach, lit: 1, by: null, guess: false, gain: w.area * incidence * strength };
     let clear = 0;
     let guess = false;
-    const count = new Map<Obstacle, number>();
-    for (const p of w.points) {
-      const s = stopAt(scene, p, ux, uy, tan);
+    const count = new Map<Blocker, number>();
+    for (let i = 0; i < w.glass.length; i++) {
+      // The corridor above is the nearest thing in the way: sun it stops never gets as far as the blocks round the flat.
+      if (w.roof && underRoof(w.roof, w.glass[i], vx, vy, tan)) {
+        count.set(w.roof.by, (count.get(w.roof.by) ?? 0) + 1);
+        continue;
+      }
+      if (!around) {
+        clear++;
+        continue;
+      }
+      const s = stopAt(scene, w.points[i], ux, uy, tan);
       if (s.guess) guess = true;
-      if (s.by) count.set(s.by, (count.get(s.by) ?? 0) + 1);
+      if (s.by) count.set(s.by.b, (count.get(s.by.b) ?? 0) + 1);
       else clear++;
     }
-    const lit = clear / w.points.length;
-    let by: Obstacle | null = null;
-    if (lit < HALF) for (const [ob, c] of count) if (!by || c > count.get(by)!) by = ob;
-    return { id: w.id, room: w.room, reach, lit, by: by?.b ?? null, guess, gain: w.area * lit * incidence * strength };
+    const lit = clear / w.glass.length;
+    let by: Blocker | null = null;
+    if (lit < HALF) for (const [b, c] of count) if (!by || c > count.get(by)!) by = b;
+    return { id: w.id, room: w.room, reach, lit, by, guess, gain: w.area * lit * incidence * strength };
   });
 }
 
@@ -520,7 +778,13 @@ export function shadedWindow(w: WindowSun): boolean {
   return w.reach >= MEANINGFUL_REACH && w.lit < HALF && !!w.by;
 }
 
-/** The windows a building is keeping the sun off at this moment, however shallow the patch would be: what the model must not draw as lit. */
+/**
+ * The windows a building or the corridor above is keeping the sun off at this
+ * moment, however shallow the patch would be: what the model must not draw as
+ * lit. The model draws the corridor above too (engine/build.ts), so its
+ * shadow there agrees; a shut window keeps the rest of a half-stopped patch
+ * off the floor, as the words count that window unlit.
+ */
 export function shutWindows(windows: readonly WindowSun[]): string[] {
   return windows.filter((w) => w.reach > 0 && w.lit < HALF && !!w.by).map((w) => w.id);
 }
@@ -530,8 +794,8 @@ export interface RoomNow {
   room: string;
   /** Direct sun in the room. */
   sun: boolean;
-  /** No direct sun, but there would be without this building. */
-  by: Building | null;
+  /** No direct sun, but there would be without this building, or without the corridor above. */
+  by: Blocker | null;
   guess: boolean;
 }
 
@@ -545,7 +809,7 @@ export function roomsAt(windows: readonly WindowSun[]): RoomNow[] {
     if (w.guess && w.reach >= MEANINGFUL_REACH) r.guess = true;
     if (sunnyWindow(w)) r.sun = true;
     else if (shadedWindow(w) && w.reach > (reachOf.get(w.room) ?? 0)) {
-      // The window that would have let in the most sun names the building.
+      // The window that would have let in the most sun names what stops it.
       r.by = w.by;
       reachOf.set(w.room, w.reach);
     }
@@ -556,19 +820,19 @@ export function roomsAt(windows: readonly WindowSun[]): RoomNow[] {
 
 // ── A day, a year ───────────────────────────────────────────────────────────
 
-/** A stretch of minutes when the sun would be in, but a building keeps it out. */
+/** A stretch of minutes when the sun would be in, but a building or the corridor above keeps it out. */
 export interface ShadedSpan {
   from: number;
   to: number;
-  by: Building;
+  by: Blocker;
 }
 
-/** One room's day: when it has direct sun (as solar.ts's RoomSun), and when a building keeps the sun out. */
+/** One room's day: when it has direct sun (as solar.ts's RoomSun), and when a building or the corridor above keeps the sun out. */
 export interface RoomDay extends RoomSun {
   shaded: ShadedSpan[];
   /** Minutes of direct sun in the day. */
   minutes: number;
-  /** Minutes the sun would be in but a building keeps it out. */
+  /** Minutes the sun would be in but a building or the corridor above keeps it out. */
   lost: number;
   /** Some of the answer rests on a neighbour's estimated height. */
   guess: boolean;
@@ -588,7 +852,7 @@ export interface DaySun {
   rooms: RoomDay[];
   /** The whole flat: minutes with direct sun in at least one room. */
   sun: [number, number][];
-  /** Minutes with no direct sun in any room, when a building keeps it out of one. */
+  /** Minutes with no direct sun in any room, when a building or the corridor above keeps it out of one. */
   shade: ShadedSpan[];
   /** The moment the most direct sun comes in, or null when none does all day. */
   peak: Peak | null;
@@ -619,18 +883,18 @@ const CALM_TO = 17 * 60;
 /**
  * Each windowed room's day, sampled every `step` minutes from midnight, with
  * the spans' ends at the first sample that is no longer lit, as
- * roomSunForDay (solar.ts) has them; with nothing placed round the flat the
- * two agree exactly.
+ * roomSunForDay (solar.ts) has them; with nothing placed round the flat and
+ * no window on a corridor, the two agree exactly.
  */
 export function sunDay(scene: ShadeScene, date: SunDate, step = 5): DaySun {
   const ids = [...new Set(scene.windows.map((w) => w.room))];
   const lit = new Map(ids.map((id) => [id, new Spans<true>()]));
-  const shade = new Map(ids.map((id) => [id, new Spans<Building>()]));
+  const shade = new Map(ids.map((id) => [id, new Spans<Blocker>()]));
   const reach = new Map(ids.map((id) => [id, 0]));
   const guess = new Set<string>();
   const flatSun = new Spans<true>();
-  const flatShade = new Spans<Building>();
-  const same = (a: Building, b: Building) => a.postal === b.postal;
+  const flatShade = new Spans<Blocker>();
+  const same = (a: Blocker, b: Blocker) => blockerKey(a) === blockerKey(b);
   let peak: Peak | null = null;
   let calm: { minutes: number; alt: number; gain: number } | null = null;
 
@@ -644,7 +908,7 @@ export function sunDay(scene: ShadeScene, date: SunDate, step = 5): DaySun {
     // Deepest patch of the day, through glass the sun gets to, as roomSunForDay measures it.
     for (const w of windows) if (w.lit >= HALF) reach.set(w.room, Math.max(reach.get(w.room)!, Math.min(w.reach, 12000)));
     let anySun = false;
-    let anyBy: Building | null = null;
+    let anyBy: Blocker | null = null;
     for (const r of rooms) {
       lit.get(r.room)!.at(r.sun ? true : null, m, () => true);
       shade.get(r.room)!.at(r.by, m, same);
@@ -719,15 +983,15 @@ export function worstOf(days: readonly DaySun[]): { month: number; minutes: numb
   return best;
 }
 
-/** The buildings that keep sun out of any room on these days, by postal code, with the minutes each keeps out. */
-export function blockersOf(days: readonly DaySun[]): { by: Building; minutes: number }[] {
-  const out = new Map<string, { by: Building; minutes: number }>();
+/** What keeps sun out of any room on these days, the buildings by postal code and the corridor above, with the minutes each keeps out. */
+export function blockersOf(days: readonly DaySun[]): { by: Blocker; minutes: number }[] {
+  const out = new Map<string, { by: Blocker; minutes: number }>();
   for (const d of days) {
     for (const r of d.rooms) {
       for (const s of r.shaded) {
-        const e = out.get(s.by.postal) ?? { by: s.by, minutes: 0 };
+        const e = out.get(blockerKey(s.by)) ?? { by: s.by, minutes: 0 };
         e.minutes += s.to - s.from;
-        out.set(s.by.postal, e);
+        out.set(blockerKey(s.by), e);
       }
     }
   }

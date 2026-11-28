@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildShards, type GeoJsonFeature } from '../../../scripts/build-blocks.mjs';
 import realManifest from '../../../public/blocks/manifest.json?raw';
 import realSector12 from '../../../public/blocks/12.json?raw';
-import { cleanPostal, configureBlocks, footprintGap, loadBlock, loadBlockIndexInfo, toBlockFrame } from './blocks';
+import { cleanPostal, configureBlocks, footprintGap, loadBlock, loadBlockIndexInfo, onDisk, toBlockFrame } from './blocks';
 import { facades } from './facades';
 import { blocked, json, mockFetch } from './fetch.fixture';
 import { localFrame } from './shard';
@@ -98,6 +98,34 @@ describe('loadBlock', () => {
     mockFetch(blocked);
     expect(await loadBlock('121440')).toMatchObject({ status: 'unavailable', service: 'blocks', reason: 'network' });
     expect(await loadBlockIndexInfo()).toMatchObject({ status: 'unavailable', reason: 'network' });
+  });
+
+  it('asks for nothing from a page opened from disk, and fails soft as a refused request does', async () => {
+    // The single-file build opened as a file: the index beside it has file: addresses, which a browser will not fetch.
+    vi.stubGlobal('location', new URL('file:///Users/someone/Downloads/blk/index.html'));
+    configureBlocks({ baseUrl: null });
+    const calls = mockFetch(() => json(MANIFEST));
+    expect(await loadBlockIndexInfo()).toMatchObject({ status: 'unavailable', service: 'blocks', reason: 'network' });
+    expect(await loadBlock('121440')).toMatchObject({ status: 'unavailable', service: 'blocks', reason: 'network' });
+    // Not kept: asked again, it answers the same, still without a request.
+    expect(await loadBlockIndexInfo()).toMatchObject({ status: 'unavailable', reason: 'network' });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('tells a file beside a page opened from disk from one served over http(s)', () => {
+    vi.stubGlobal('location', new URL('file:///Users/someone/Downloads/blk/index.html'));
+    expect(onDisk('./blocks/manifest.json')).toBe(true);
+    expect(onDisk('/blocks/12.json')).toBe(true);
+    // An index on a server, set with configureBlocks, can still be asked from a page on disk.
+    expect(onDisk('https://index.test/blocks/manifest.json')).toBe(false);
+    vi.stubGlobal('location', new URL('https://blk-sg.vercel.app/?postal=270019&storey=13&type=3&side=167'));
+    expect(onDisk('./blocks/manifest.json')).toBe(false);
+    expect(onDisk('/around/places.json')).toBe(false);
+    vi.stubGlobal('location', new URL('http://localhost:5173/?demo=1'));
+    expect(onDisk('./blocks/27.json')).toBe(false);
+    vi.unstubAllGlobals();
+    // No page at all, as in these tests or a worker: nothing is held back.
+    expect(onDisk('./blocks/manifest.json')).toBe(false);
   });
 
   it('fetches each sector once per visit, and retries one that failed', async () => {

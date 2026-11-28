@@ -520,6 +520,22 @@ describe('loading the file', () => {
     mockFetch(() => new Response(realPlaces, { status: 200 }));
     expect((await loadAround()).status).toBe('ok');
   });
+
+  it('asks for nothing from a page opened from disk, and fails soft as a refused request does', async () => {
+    // The single-file build opened as a file: places.json beside it is a file: address, which a browser will not fetch.
+    vi.stubGlobal('location', new URL('file:///Users/someone/Downloads/blk/index.html'));
+    configureAround({ baseUrl: null });
+    const calls = mockFetch(() => new Response(realPlaces, { status: 200 }));
+    expect(await loadAround()).toMatchObject({ status: 'unavailable', service: 'blocks', reason: 'network' });
+    expect(await loadAround()).toMatchObject({ status: 'unavailable', service: 'blocks', reason: 'network' });
+    expect(calls).toHaveLength(0);
+    // Served over https, the same page asks as it always has.
+    vi.stubGlobal('location', new URL('https://blk-sg.vercel.app/'));
+    configureAround({ baseUrl: 'https://blk-sg.vercel.app/around/' });
+    expect((await loadAround()).status).toBe('ok');
+    expect(calls.map((c) => c.url.href)).toEqual(['https://blk-sg.vercel.app/around/places.json']);
+    configureAround({ baseUrl: null });
+  });
 });
 
 describe('the build script', () => {

@@ -106,15 +106,6 @@ export function threeOf(storey: number): [number, number] {
   return [a, a + 2];
 }
 
-/** Recent resales whose storey range contains this storey, newest first. */
-export function salesAt(r: ResaleSummary | null, storey: number): Resale[] {
-  if (!r) return [];
-  return r.recent.filter((s) => {
-    const g = storeyRange(s.storeyRange);
-    return !!g && storey >= g[0] && storey <= g[1];
-  });
-}
-
 /** Storey ranges with at least one recent sale, for marking the scale. */
 export function soldRanges(r: ResaleSummary | null): [number, number][] {
   const seen = new Map<string, [number, number]>();

@@ -20,6 +20,8 @@ export const PAL = {
   // The flat's own finishes, generic to HDB flats: white emulsion on walls and ceiling, a dark timber-look skirting,
   // timber-look laminate doors in matching frames, and windows in powder-coated aluminium with grey-green glass.
   paint: 0xf1f1ee,
+  /** The soffit of the corridor above, outside: the same emulsion on concrete as the ceiling, a shade greyer out in the weather. */
+  soffit: 0xe5e3dd,
   skirting: 0x4c3f35,
   laminate: 0x8b6f57,
   alu: 0xc3c6c7,

@@ -1,7 +1,7 @@
 import type { XY } from '../data/types';
 import { frameOf, pointInPoly } from '../plan/geometry';
 import type { Opening, Plan, Room } from '../plan/types';
-import { NEAR, entry, floorHeight, type Building, type ShadeScene } from './shade';
+import { NEAR, entry, floorHeight, onCorridor, type Building, type ShadeScene } from './shade';
 import { compassPoint } from './solar';
 
 /**
@@ -244,43 +244,8 @@ export function outlookOf(scene: ShadeScene, plan: Plan, storey: number): Outloo
 
 // ── The common corridor ────────────────────────────────────────────────────
 
-/** Points across a window, as shares of its width, and how far beyond the wall's outer face they are tested, mm. */
-const ACROSS = [0.1, 0.3, 0.5, 0.7, 0.9];
-const BEYOND = 300;
-
-/** The floor outside the flat that neighbours walk along: the plan's common corridor or access balcony (plan/types.ts Slab). */
-function corridorSlab(id: string): boolean {
-  return /corridor|access/i.test(id);
-}
-
-/**
- * Whether a window opens onto the common corridor or access balcony that
- * neighbours walk along: most of the ground just outside its glass is the
- * corridor the plan draws. Older corridor flats have bedroom and living room
- * windows on it; a flat off a lift lobby has none.
- */
-export function onCorridor(plan: Plan, o: Opening | undefined): boolean {
-  if (!o || o.type !== 'window') return false;
-  const wall = plan.walls.find((w) => w.id === o.wall);
-  const slabs = plan.slabs.filter((s) => corridorSlab(s.id));
-  if (!wall || !slabs.length) return false;
-  const f = frameOf(wall);
-  // Outward is whichever side of the wall is not the room the window lights (solar.ts windowAspects).
-  const room = plan.rooms.find((r) => r.id === o.room);
-  const mid = o.at + o.w / 2;
-  const mx = wall.a[0] + f.dx * mid;
-  const my = wall.a[1] + f.dy * mid;
-  const inward = room && pointInPoly(mx + f.nx * 400, my + f.ny * 400, room.poly) ? 1 : -1;
-  const reach = wall.t / 2 + BEYOND;
-  let on = 0;
-  for (const u of ACROSS) {
-    const a = o.at + o.w * u;
-    const x = wall.a[0] + f.dx * a - f.nx * inward * reach;
-    const y = wall.a[1] + f.dy * a - f.ny * inward * reach;
-    if (slabs.some(({ rect: [x0, y0, x1, y1] }) => x >= Math.min(x0, x1) && x <= Math.max(x0, x1) && y >= Math.min(y0, y1) && y <= Math.max(y0, y1))) on++;
-  }
-  return on / ACROSS.length >= 0.5;
-}
+// Which windows open onto the corridor is shade.ts's (onCorridor), where the sun model counts the corridor above them too.
+export { onCorridor };
 
 /** The ids of the windows that open onto the common corridor, in the plan's order. */
 export function corridorWindows(plan: Plan): string[] {
@@ -458,14 +423,15 @@ function away(m: number): string {
 }
 
 /**
- * "40 storeys", "3 decks", saying so when the storeys are the model's
- * estimate: "12 storeys (height estimated)", or inside brackets already,
- * "12 storeys, height estimated".
+ * "40 storeys", saying so when the storeys are the model's estimate:
+ * "12 storeys (height estimated)", or inside brackets already, "12 storeys,
+ * height estimated". A car park's are storeys too, as HDB Property
+ * Information records them (max_floor_lvl): HDB's car park list counts its
+ * decks its own way, and Nearby gives that count under its own name.
  */
 function heightWords(b: Building, bracketed = false): string {
   const n = b.storeys;
-  const unit = b.kind === 'carpark' ? (n === 1 ? 'deck' : 'decks') : n === 1 ? 'storey' : 'storeys';
-  return `${n} ${unit}${b.known ? '' : bracketed ? ', height estimated' : ' (height estimated)'}`;
+  return `${n} ${n === 1 ? 'storey' : 'storeys'}${b.known ? '' : bracketed ? ', height estimated' : ' (height estimated)'}`;
 }
 
 /** How a building's height compares with the flat's storey, for a building that rises above eye level. */
@@ -564,7 +530,8 @@ export function findingsOf(w: WindowOutlook, plan: Plan, view: Outlook): Finding
   const near = a.inside ? null : (w.seen.filter((s) => s.near <= CLOSE).sort((x, y) => x.near - y.near)[0] ?? null);
   if (near) {
     const b = near.b;
-    const what = b.own ? 'flats' : b.kind === 'carpark' ? 'decks' : b.kind === 'residential' ? 'flats' : 'floors';
+    // A car park's height is its storeys on HDB's property record, not its decks (heightWords): it has floors here, as anything else does.
+    const what = b.own || b.kind === 'residential' ? 'flats' : 'floors';
     const who = `${capital(buildingWords(b))}${b.known ? '' : ' (height estimated)'}`;
     privacy = `${who} has ${what} at this height, ${away(near.near)}.`;
   }

@@ -12,7 +12,7 @@ import { dayPath, sunAt, sunTimes, type SunDate } from '../sg/solar';
 import { T0, T1 } from './arc';
 import { keptLayout, layoutFor } from './candidates';
 import { sideOf } from './params';
-import { flatOptions, ok, salesAt, storeysAtLeast, storeysOf, threeOf, typesOnRecord, usualOption, usualStorey, type FlatOption } from './place';
+import { flatOptions, ok, storeysAtLeast, storeysOf, threeOf, typesOnRecord, usualOption, usualStorey, type FlatOption } from './place';
 import { facingOf, sunSummary } from './sunText';
 
 /**
@@ -196,8 +196,6 @@ export class Session {
   /** The sides of the block a person would point at. */
   readonly sides: Facade[] = $derived(this.block ? facades(this.block.footprint) : []);
   readonly options: FlatOption[] = $derived(flatOptions(this.place));
-  /** Recent resales on the chosen storey's range, newest first. */
-  readonly sales = $derived(salesAt(this.resales, this.storey));
 
   /**
    * A flat placed on a side of a real block faces the way that side does, so

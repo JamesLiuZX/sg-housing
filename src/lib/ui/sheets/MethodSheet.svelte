@@ -15,6 +15,7 @@
   } from '../../data';
   import type { Viewer } from '../../engine/Viewer';
   import { templates } from '../../plan/templates';
+  import { dayWords } from '../format';
   import MapCredit from '../MapCredit.svelte';
   import { ok, roadName } from '../place';
   import type { Session } from '../session.svelte';
@@ -62,7 +63,8 @@
   /** "a, b and c". */
   const list = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 
-  const day = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString('en-SG', { day: 'numeric', month: 'short', year: 'numeric' }) : null);
+  /** A dataset's day, as data.gov.sg gives it, in Singapore (as Nearby's are). */
+  const day = (iso: string | null | undefined) => (iso ? dayWords(iso, { sg: true }) || null : null);
   const updated = (id: string) => day(manifest?.sources.find((s) => s.id === id)?.lastUpdatedAt);
   const built = $derived(day(manifest?.built));
   const footprints = $derived(manifest?.sources.find((s) => /existing building/i.test(s.name)) ?? null);
@@ -71,7 +73,7 @@
   const hit = $derived(session.place?.hit ?? null);
   const read = $derived.by(() => {
     const at = session.place?.facts.status === 'ok' ? session.place.facts.fetchedAt : session.place?.resales.status === 'ok' ? session.place.resales.fetchedAt : null;
-    return at ? new Date(at).toLocaleString('en-SG', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : null;
+    return at ? `${dayWords(at)}, ${new Date(at).toLocaleTimeString('en-SG', { hour: 'numeric', minute: '2-digit' })}` : null;
   });
   const bundled = $derived(!!hit && isDemoHit(hit));
   const storeys = $derived(ok(session.place?.facts)?.storeys ?? null);
@@ -159,9 +161,14 @@
     <p>
       <strong>The sun.</strong> Where the sun stands over Singapore at any minute of the 21st of any month, from the standard solar equations, checked against the
       noon sun at the solstices: <span class="num">67.9°</span> high in the north in June, <span class="num">65.2°</span> in the south in December. From that, the
-      direct sun through each window of the typical layout at the storey and side chosen, with the blocks round it casting shade.
+      direct sun through each window of the typical layout at the storey and side chosen, with the blocks round it casting shade. Where a window of the layout opens
+      onto the common corridor, the corridor of the storey above, or on the top storey the roof, shades it too, worked out from where the window and the corridor are
+      drawn; in a block, a corridor along the side the flat is on is taken to run the length of that side.
     </p>
-    <p class="quiet">Not counted: trees, buildings that are not HDB’s, blocks across the postal sector’s edge, cloud and haze, and light thrown back by other buildings.</p>
+    <p class="quiet">
+      Not counted: trees, buildings that are not HDB’s, blocks across the postal sector’s edge, air-con ledges and fins, cloud and haze, and light thrown back by other
+      buildings.
+    </p>
     <p>
       <strong>The rules.</strong> Each wall’s verdict is written by hand from HDB’s published renovation guidelines and links to the page it rests on. It is typical
       for the flat type: the flat’s own floor plan and HDB’s permit decide.

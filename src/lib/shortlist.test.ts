@@ -130,6 +130,23 @@ describe('saving', () => {
     const { lease: _l, view: _v, ...older } = good;
     expect(readStore(JSON.stringify({ v: 1, list: [older], last: older })).list).toHaveLength(1);
   });
+
+  it('drops a sun worked out before the corridor above was counted, to be worked out again, and keeps the rest of the record', () => {
+    const good = savedOf(demoFlat(), { now: 1 })!;
+    expect(good.sun?.edition).toBe(2);
+    // As a flat saved before the corridor above was counted has it: the same figure with no edition.
+    const { edition: _e, ...before } = good.sun!;
+    const old = { ...good, sun: { ...before, months: [9, 10, 11], most: 90, month: 11 } };
+    const read = readStore(JSON.stringify({ v: 1, list: [old, good], last: old }));
+    expect(read.list.map((x) => x.sun)).toEqual([null, good.sun]);
+    expect(read.last?.sun).toBeNull();
+    expect({ ...read.list[0], sun: old.sun }).toEqual(old);
+    // Looked at again, the flat's sun is worked out afresh.
+    shortlist.list = read.list;
+    const s = demoFlat();
+    shortlist.refresh(s, old.key);
+    expect(shortlist.list[0].sun).toEqual(good.sun);
+  });
 });
 
 describe('what a saved flat keeps', () => {
@@ -230,7 +247,7 @@ describe('the lease and the sun, worked out', () => {
     const day = (month: number, spans: [number, number][]): DaySun =>
       ({ date: { year: 2026, month, day: 21 }, step: 5, rooms: [{ room: 'living', spans, reach: 2000, shaded: [], minutes: 0, lost: 0, guess: month === 6 }], sun: [], shade: [], peak: null, calm: null }) as DaySun;
     const year = Array.from({ length: 12 }, (_, m) => day(m, m >= 3 && m <= 7 ? [[8 * 60, 9 * 60], [15 * 60, 15 * 60 + 20 * (m - 2)]] : [[8 * 60, 10 * 60]]));
-    expect(afternoonOf(year, 'living', true)).toEqual({ months: [3, 4, 5, 6, 7], most: 100, month: 7, placed: true, guess: true });
+    expect(afternoonOf(year, 'living', true)).toEqual({ months: [3, 4, 5, 6, 7], most: 100, month: 7, placed: true, guess: true, edition: 2 });
     expect(afternoonOf(year, 'bedroom', true)).toBeNull();
     expect(afternoonOf(year, null, true)).toBeNull();
   });
