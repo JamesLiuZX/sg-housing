@@ -1,0 +1,29 @@
+# Left out of what is sent to Vercel: nothing below is needed to build or run the site.
+# The build needs src/, public/, api/ (with api/_lib/fonts for the link-preview card), index.html,
+# the config files, and scripts/build-server.mjs.
+
+# Writing about the product.
+docs/
+
+# The check that runs on GitHub, not on Vercel.
+.github/
+
+# The data builders, which run by hand (npm run blocks, demo, around); their output is in public/.
+scripts/*
+!scripts/build-server.mjs
+
+# Tests and what only tests read.
+**/*.test.ts
+**/*.fixture.ts
+
+# Harness pages for working on the engine and the block stage alone (not part of the built site).
+dev.html
+block.html
+src/dev.ts
+src/blockdev.ts
+
+# Local output and agent checkouts.
+dist/
+dist-single/
+build/
+.claude/

@@ -76,6 +76,8 @@ export interface Pin {
   h: number;
   text: string;
   sub: string;
+  /** On the window's pin: what the window looks at, in one short line (sg/outlook.ts), when that is known. */
+  view?: string;
 }
 
 /** "3.3 × 3.0 m" for a room that is a plain rectangle inside its walls (its area fills its bounds); null for any other shape. */
@@ -111,8 +113,12 @@ function partition(plan: Plan, room: Room): { mid: Pt; into: Pt; len: number } |
   return best;
 }
 
-/** The facts worth pinning in a room, most useful first. */
-export function roomPins(plan: Plan, roomId: string, sun: RoomSun | undefined, month: number): Pin[] {
+/**
+ * The facts worth pinning in a room, most useful first. `outlook` is what the
+ * room's main window looks at, in one short line ("Looks at Blk 440C, 51 m
+ * away"), written under the window's sun hours when given.
+ */
+export function roomPins(plan: Plan, roomId: string, sun: RoomSun | undefined, month: number, outlook?: string | null): Pin[] {
   const room = plan.rooms.find((r) => r.id === roomId);
   if (!room) return [];
   const pins: Pin[] = [];
@@ -130,7 +136,8 @@ export function roomPins(plan: Plan, roomId: string, sun: RoomSun | undefined, m
       y: view.window[1],
       h: Math.min(head - 0.2, sill + (head - sill) * 0.45),
       text: spans.length ? spans.slice(0, 2).map(([a, b]) => clockRange(a, b)).join(', ') : 'No direct sun',
-      sub: spans.length ? `Direct sun at this window, ${day}` : `At this window, ${day}`
+      sub: spans.length ? `Direct sun at this window, ${day}` : `At this window, ${day}`,
+      ...(outlook ? { view: outlook } : {})
     });
   }
 

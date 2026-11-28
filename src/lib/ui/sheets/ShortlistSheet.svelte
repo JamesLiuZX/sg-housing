@@ -105,6 +105,13 @@
     return `${months(sun.months)}, up to ${duration(sun.most)} a day${alone}${estimated}`;
   }
 
+  /** What the living room looks at from the saved storey (sg/outlook.ts), as the walk pin says it. */
+  function viewWords(s: Saved): string {
+    if (s.view === undefined) return 'Worked out when you next open it';
+    if (!s.view) return s.place ? 'Not known' : 'No block';
+    return `${s.view.line}${s.view.guess ? '; a neighbour’s height is estimated' : ''}`;
+  }
+
   function saleWords(s: Saved): string | null {
     const sale = s.lastSale;
     if (!sale) return null;
@@ -250,6 +257,10 @@
           <div>
             <dt>Living room faces</dt>
             <dd>{s.facing.point}<span class="sub num">{s.facing.deg}°</span></dd>
+          </div>
+          <div class="wide">
+            <dt>Living room view</dt>
+            <dd class:none={!s.view}>{viewWords(s)}</dd>
           </div>
           <div class="wide">
             <dt>Living room, afternoon sun</dt>

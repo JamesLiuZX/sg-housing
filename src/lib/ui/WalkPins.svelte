@@ -1,8 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { Viewer } from '../engine/Viewer';
+  import { corridorWindows, findingsOf, roomOutlook, unbroken } from '../sg/outlook';
   import { roomPins, type Pin } from './pins';
-  import { PlanSpace } from './scene';
+  import { PlanSpace, mainWindow } from './scene';
   import type { Session } from './session.svelte';
 
   /**
@@ -26,7 +27,18 @@
   const space = new PlanSpace(viewer);
   // Walls taken down in the Rules lens are not there to pin a caption to.
   const standing = $derived(session.removed.length ? { ...session.plan, walls: session.plan.walls.filter((w) => !session.removed.includes(w.id)) } : session.plan);
-  const pins = $derived(here ? roomPins(standing, here, session.roomSun.get(here), session.month) : []);
+  /** What the window under the sun's pin looks at; for the typical flat, only what its layout knows: the corridor. */
+  const view = $derived.by(() => {
+    if (!here) return null;
+    const outlook = session.outlook;
+    if (outlook) {
+      const w = roomOutlook(outlook, session.plan, here);
+      return w ? unbroken(findingsOf(w, session.plan, outlook).short) : null;
+    }
+    const win = mainWindow(session.plan, here);
+    return win && corridorWindows(session.plan).includes(win.id) ? 'Opens onto the common corridor' : null;
+  });
+  const pins = $derived(here ? roomPins(standing, here, session.roomSun.get(here), session.month, view) : []);
 
   /** Stem from the point to the caption, px. */
   const STEM = 16;
@@ -128,6 +140,7 @@
       <span class="cap" {@attach measure(i)}>
         <span class="text" class:num={p.kind !== 'wall'}>{p.text}</span>
         <span class="sub">{p.sub}</span>
+        {#if p.view}<span class="view">{p.view}</span>{/if}
       </span>
     </div>
   {/each}
@@ -227,6 +240,15 @@
     font-size: 11px;
     color: var(--ink-2);
   }
+  /* What the window looks at: a fact of its own, under the sun's, set apart by a hairline. */
+  .view {
+    margin-top: 3px;
+    padding-top: 3px;
+    border-top: 0.5px solid var(--line);
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--ink);
+  }
   @media (min-width: 820px) {
     .text {
       font-size: 14px;
@@ -236,6 +258,9 @@
     }
     .sub {
       font-size: 12px;
+    }
+    .view {
+      font-size: 12.5px;
     }
   }
 </style>

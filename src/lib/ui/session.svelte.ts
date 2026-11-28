@@ -6,6 +6,7 @@ import { northForFacing } from '../plan/facing';
 import { mirror } from '../plan/mirror';
 import { templateById, templates, type Candidate, type Template } from '../plan/templates';
 import type { Plan, Wall } from '../plan/types';
+import { outlookOf, type Outlook } from '../sg/outlook';
 import { openScene, roomsAt, shadeScene, shutWindows, sunDay, sunYear, windowsAt, type DaySun, type RoomDay, type ShadeScene } from '../sg/shade';
 import { dayPath, sunAt, sunTimes, type SunDate } from '../sg/solar';
 import { T0, T1 } from './arc';
@@ -26,7 +27,7 @@ import { facingOf, sunSummary } from './sunText';
 export type Stage = 'landing' | 'opening' | 'block' | 'entering' | 'leaving' | 'explore' | 'walk';
 
 /** What can open in the sheet. One at a time. */
-export type SheetName = 'share' | 'sales' | 'nearby' | 'year' | 'rule' | 'shortlist' | 'method';
+export type SheetName = 'share' | 'sales' | 'nearby' | 'year' | 'rule' | 'shortlist' | 'method' | 'view';
 
 export interface SessionInit {
   lens?: Lens | null;
@@ -219,6 +220,8 @@ export class Session {
   readonly shutKey = $derived(shutWindows(this.windows).sort().join(','));
   readonly summary = $derived.by(() => sunSummary(this.plan, this.rooms, this.day, this.sun, this.minutes, this.times.rise));
   readonly facing = $derived.by(() => facingOf(this.plan, this.bearing));
+  /** What each window looks at from this storey (sg/outlook.ts). Null for the typical flat, which stands in no block. */
+  readonly outlook: Outlook | null = $derived(outlookOf(this.shade, this.plan, this.storey));
 
   // ── Choosing a flat in a block ──
 

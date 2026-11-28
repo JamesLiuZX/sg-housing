@@ -1,5 +1,6 @@
 import { untrack } from 'svelte';
 import type { AddressHit } from './data';
+import { briefOf, type Brief } from './sg/outlook';
 import type { DaySun } from './sg/shade';
 import { faceOf, readParams, writeParams, type LinkParams } from './ui/params';
 import { ok } from './ui/place';
@@ -16,7 +17,7 @@ import type { Arrival, Session } from './ui/session.svelte';
  * name, each saved flat keeps what the comparison shows, as it stood when the
  * flat was last on screen: the address, the type and size, the asking price
  * given, the block's last sale of that type, the lease, which way the living
- * room faces and its afternoon sun with the neighbouring blocks counted
+ * room faces, what it looks at, and its afternoon sun with the neighbouring blocks counted
  * (sg/shade.ts). So the list opens at once, offline, without asking any
  * service again, and says how fresh it is.
  *
@@ -84,6 +85,8 @@ export interface Saved {
   facing: { deg: number; point: string };
   /** Null until worked out (it takes a moment; see refresh). */
   sun: AfternoonSun | null;
+  /** What the living room looks at from the storey; null for the typical flat, which stands in no block; missing in flats saved before it was kept. */
+  view?: Brief | null;
 }
 
 const KEY = 'blk:shortlist';
@@ -216,7 +219,8 @@ export function savedOf(session: Session, { now = Date.now(), sun = true, before
     leaseStart: resales?.leaseStart ?? null,
     completed: facts?.yearCompleted || null,
     facing: { deg: session.facing.deg, point: session.facing.point },
-    sun: sun ? afternoonOf(session.year, living, session.placed) : (before?.sun ?? null)
+    sun: sun ? afternoonOf(session.year, living, session.placed) : (before?.sun ?? null),
+    view: briefOf(session.outlook, session.plan, living)
   };
 }
 

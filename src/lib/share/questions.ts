@@ -1,4 +1,5 @@
 import type { Resale } from '../data/types';
+import { viewQuestion } from '../sg/outlook';
 import { verdictFor } from '../sg/rules';
 import { clock } from '../sg/solar';
 import { MONTHS_LONG } from '../ui/format';
@@ -9,7 +10,7 @@ import { compassWords, placeName, wallWhere } from './words';
 
 /**
  * Questions for the agent, written from what Blk knows about the flat on
- * screen: which way it faces, its sun, its walls, the last sales of its type
+ * screen: which way it faces and what it looks at, its sun, its walls, the last sales of its type
  * on its storeys against the asking price, the lease, and whether the
  * listing's photos were edited. Short, courteous, in the buyer's voice, and
  * each figure in them says where it came from. They are questions: Blk does
@@ -17,7 +18,7 @@ import { compassWords, placeName, wallWhere } from './words';
  */
 
 export interface Asked {
-  id: 'facing' | 'sun' | 'walls' | 'sales' | 'lease' | 'photos';
+  id: 'facing' | 'view' | 'sun' | 'walls' | 'sales' | 'lease' | 'photos';
   text: string;
   /** Where a figure in the question comes from, when Blk did not work it out from geometry. */
   source?: { by: string; via?: string; href: string; asOf?: string; note?: string };
@@ -85,6 +86,10 @@ export function questionsFor(session: Session, now: Date = new Date()): Asked[] 
     id: 'facing',
     text: placed ? `Which way does ${room} face? By the block's plan it looks ${compassWords(f.point)}.` : `Which way does ${room} face?`
   });
+
+  // ── What it looks at (sg/outlook.ts) ──
+  const view = viewQuestion(plan, session.outlook);
+  if (view) out.push({ id: 'view', text: view });
 
   // ── Its sun, through the year ──
   const living = plan.rooms.find((r) => /living/i.test(r.name));

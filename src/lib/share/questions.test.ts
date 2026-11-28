@@ -17,9 +17,16 @@ const NOV = new Date('2026-11-28T10:00:00+08:00');
 const JUNE = new Date('2026-06-10T10:00:00+08:00');
 
 describe('questions for the agent', () => {
-  it('asks, in order, about the facing, the sun, the walls, the sales, the lease and the photos', () => {
+  it('asks, in order, about the facing, the view, the sun, the walls, the sales, the lease and the photos', () => {
     const q = questionsFor(demoFlat(), NOV);
-    expect(q.map((x) => x.id)).toEqual(['facing', 'sun', 'walls', 'sales', 'lease', 'photos']);
+    expect(q.map((x) => x.id)).toEqual(['facing', 'view', 'sun', 'walls', 'sales', 'lease', 'photos']);
+  });
+
+  it('asks whether the living room looks at what the model has in front of it', () => {
+    const s = demoFlat();
+    expect(questionsFor(s, NOV).find((x) => x.id === 'view')!.text).toBe('The living room looks at Blk 440C, about 51 m away. Is that the view from this unit?');
+    s.setStorey(3);
+    expect(questionsFor(s, NOV).find((x) => x.id === 'view')!.text).toBe('The living room looks at the car park at Blk 440, right outside. Is that the view from this unit?');
   });
 
   it('says which way Blk has it facing, in words', () => {
@@ -77,8 +84,9 @@ describe('questions for the agent', () => {
     const s = new Session({ minutes: 990 });
     s.stage = 'explore';
     const q = questionsFor(s, NOV);
-    expect(q.map((x) => x.id)).toEqual(['facing', 'walls', 'photos']);
+    expect(q.map((x) => x.id)).toEqual(['facing', 'view', 'walls', 'photos']);
     expect(q[0].text).toBe('Which way does the living room face?');
+    expect(q[1].text).toBe('What does the living room look out on? Is there a block in front, and how near?');
   });
 });
 

@@ -97,7 +97,7 @@ export interface Building {
   gap: number;
 }
 
-interface Obstacle {
+export interface Obstacle {
   b: Building;
   parts: Part[];
   /** Every edge of every ring, as x0, y0, x1, y1. */
@@ -390,7 +390,7 @@ export function shadeScene(input: ShadeInput): ShadeScene {
 // ── The sun's way to a window ───────────────────────────────────────────────
 
 /** Smallest t ≥ t0 at which (px, py) + t·(ux, uy) is inside the footprint; Infinity when it never is. */
-function entry(ob: Obstacle, px: number, py: number, ux: number, uy: number, t0: number): number {
+export function entry(ob: Obstacle, px: number, py: number, ux: number, uy: number, t0: number): number {
   if (insideParts(ob.parts, px + ux * t0, py + uy * t0)) return t0;
   let best = Infinity;
   const e = ob.edges;

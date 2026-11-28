@@ -12,9 +12,37 @@ Status: milestone 1 built. One hero flat (a typical 4-room BTO layout), walls th
 ```
 npm install
 npm run dev          # app at http://localhost:5173, engine harness at /dev.html
-npm run build        # static site in dist/
+npm run build        # static site in dist/, and the site's functions bundled into build/server/
 npm run build:single # one self-contained HTML file in dist-single/
 ```
+
+## Hosting
+
+Blk is hosted on Vercel at [blk-sg.vercel.app](https://blk-sg.vercel.app): a static site and a few small functions.
+
+**Deploying.** The Vercel project `blk-sg` is linked to this repository, so every push to `main` deploys itself, and every other branch gets a preview address of its own. To deploy by hand from a clean copy of the repository, with a Vercel token: `npx vercel@latest deploy --prod --token <token>`. `vercel.json` holds the rest: the build (`npm run build` on Node 22), the security headers and how long each kind of file is kept.
+
+What the site runs:
+
+| Address | What it is | Code |
+| --- | --- | --- |
+| `/` | The app, a static page. | `src/` |
+| `/?postal=…` | The same page, with that flat's title, description and picture written in for the preview WhatsApp, Telegram and iMessage show of a link. | `middleware.js`, `api/_lib/page.ts` |
+| `/api/og?postal=…` | That picture: 1200 × 630, drawn from the block's footprint, not a screenshot. | `api/_lib/og.ts`, `card.ts` |
+| `/api/gov?ep=…` | A gateway to the data.gov.sg endpoints Blk reads and no others (`src/lib/data/gateway.ts`). It keeps each answer at Vercel's edge as long as that data allows, so one person's lookup serves the next and a busy day stays under data.gov.sg's limits. Wherever it is missing or cannot answer, the browser asks data.gov.sg directly, as it does in development and in the preview. | `api/_lib/gov.ts` |
+| `/api/onemap` | OneMap search with the site's own OneMap account, only when one is set. | `api/_lib/onemap.ts` |
+
+Settings, in the Vercel project's Environment Variables. Each takes effect at the next deployment.
+
+| Variable | What it turns on |
+| --- | --- |
+| `DATAGOV_API_KEY` | Higher limits at data.gov.sg for the gateway (a key from data.gov.sg's developer portal). Without it the gateway asks as anyone does. |
+| `ONEMAP_EMAIL`, `ONEMAP_PASSWORD` | Search for places that are not HDB blocks, such as a condominium, through OneMap (an account registered with OneMap). Both are needed. The site renews OneMap's three-day token itself and never sends it to the browser. A query the address list cannot answer then goes to OneMap, so the method sheet's "Your data" (`src/lib/ui/sheets/MethodSheet.svelte`) must say so before this is turned on. |
+| `VITE_TELEGRAM_APP` | A flat sent to Telegram opens inside Telegram, as the Mini App (see Telegram below). |
+
+With none of them set, everything works except search for places that are not HDB blocks.
+
+Each function is a plain module in `api/_lib/` with its tests beside it. The files Vercel runs, `api/*.js` and `middleware.js`, are one-line wrappers over the bundle `npm run build` makes of those modules in `build/server/`: Vercel compiles functions but does not bundle them, and the app's own modules need a bundler.
 
 ## Data and services
 
@@ -40,18 +68,12 @@ Blk needs no account, key or login with anyone. What it uses:
 Blk already runs as a Telegram Mini App, with no script of Telegram's: `src/lib/share/telegram.ts` speaks Telegram's web events directly and does nothing outside Telegram. Opened inside Telegram, Blk takes the full height, keeps a drag on the model from pulling the app closed, paints Telegram's header in its own sky, keeps clear of Telegram's safe areas, gives Telegram's back button its own way back, and sends a flat with Telegram's own chat picker. What needs a bot has to be set up by you, in Telegram, once:
 
 1. **Make the bot.** In Telegram open [@BotFather](https://t.me/BotFather), send `/newbot`, name it `Blk`, and give it a username that ends in `bot`, for example `BlkFlatBot`. BotFather replies with a token. Blk never needs it: keep it out of this repository.
-2. **Give the bot the Mini App.** Send `/newapp` to @BotFather and pick the bot. When asked, give the title `Blk`; a one-line description (`Any HDB block in 3D, with its real sun and the walls you can take down.`); the 640 × 360 picture `public/telegram-app.jpg`; `/empty` for the GIF; the web app address `https://jamesliuzx.github.io/sg-housing/` (the GitHub Pages site); and a short name, for example `flat`. The app opens at `https://t.me/BlkFlatBot/flat`.
-3. **Tell Blk the app's name**, so a flat sent to Telegram opens inside Telegram instead of the browser. In the repository's settings, under Secrets and variables, Actions, Variables, add `TELEGRAM_APP` with the value `BlkFlatBot/flat`. Then give the build step in `.github/workflows/deploy.yml` the variable:
-
-   ```yaml
-         - run: npm run build
-           env:
-             VITE_TELEGRAM_APP: ${{ vars.TELEGRAM_APP }}
-   ```
+2. **Give the bot the Mini App.** Send `/newapp` to @BotFather and pick the bot. When asked, give the title `Blk`; a one-line description (`Any HDB block in 3D, with its real sun and the walls you can take down.`); the 640 × 360 picture `public/telegram-app.jpg`; `/empty` for the GIF; the web app address `https://blk-sg.vercel.app/`; and a short name, for example `flat`. The app opens at `https://t.me/BlkFlatBot/flat`.
+3. **Tell Blk the app's name**, so a flat sent to Telegram opens inside Telegram instead of the browser. In the Vercel project's Environment Variables, add `VITE_TELEGRAM_APP` with the value `BlkFlatBot/flat`, for Production and Preview, and deploy again.
 
    From the next deploy, the Telegram button sends `https://t.me/BlkFlatBot/flat?startapp=…`, the flat's link packed into Telegram's start parameter (`packQuery` in `src/lib/ui/params.ts`), and Blk opens on that same view.
 4. **A menu button, if you want one.** In @BotFather: `/mybots`, the bot, Bot Settings, Menu Button, then the same address and a label such as `Open Blk`.
 
-Not built, because each needs the bot's token on a server: the bot answering messages, inline mode (typing `@BlkFlatBot 440A Clementi` in any chat), sending the share picture into a chat through the bot, and a link preview drawn for each flat.
+Not built, because each needs the bot's token on a server: the bot answering messages, inline mode (typing `@BlkFlatBot 440A Clementi` in any chat), and sending the share picture into a chat through the bot. A link to a flat already shows that flat in its preview, in Telegram as everywhere else (Hosting, above).
 
 Built on open data from data.gov.sg and OneMap. Not affiliated with HDB, CEA or any government agency.

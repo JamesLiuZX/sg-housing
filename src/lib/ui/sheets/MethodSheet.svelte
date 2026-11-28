@@ -145,6 +145,7 @@
       <li>
         <strong>data.gov.sg</strong>, sent a block’s number and street when you open it, to read HDB’s records for it and for the blocks round it; and, if you check an
         agent, the name or registration number you type, to read CEA’s register.
+        On Blk’s own site these go by way of Blk’s server, which keeps HDB’s records for up to a day so the next look-up is quicker, and keeps nothing about agents.
       </li>
       <li><strong>OneMap</strong>, asked for the street map round the block, so it sees which part of the map is shown.</li>
       <li><strong>Google Fonts</strong>, asked for the typefaces.</li>
