@@ -33,8 +33,10 @@
  * only the map; `npm run demo -- --no-ground` everything but the map.
  *
  * And it writes src/lib/data/demo-around.ts, what is round the block (its
- * stations, schools, hawker centres and parks) cut from public/around/
- * places.json, so the demo's Nearby sheet and pins need no network either.
+ * stations and those planned, car parks, schools, pre-schools, hawker centres
+ * and parks) cut from public/around/places.json, so the demo's Nearby sheet
+ * and pins need no network either. What changes by the minute (free lots,
+ * dengue clusters, the weather) is never bundled.
  * Run `npm run around` first; `npm run demo -- --around` redoes only this.
  */
 
@@ -359,6 +361,14 @@ const AROUND_OUT = resolve('src/lib/data/demo-around.ts');
  * parks to 1 km), which src/lib/data/demo.test.ts holds to the full file's answer.
  */
 const AROUND_REACH = 4000;
+/**
+ * Closer for the many small things, past the app's own reach for each
+ * (CARPARK_REACH 500 m, CENTRE_REACH 400 m, PLANNED_REACH 1 km in
+ * src/lib/data/around.ts), so the slice stays a few kilobytes.
+ */
+const CARPARK_SLICE = 800;
+const CENTRE_SLICE = 700;
+const PLANNED_SLICE = 1500;
 
 /**
  * Writes src/lib/data/demo-around.ts: the part of public/around/places.json
@@ -373,12 +383,18 @@ async function buildAround(address) {
   }
   const [kx, ky] = metresPerDegree(address.lat);
   const far = (lat, lng) => Math.hypot((lng - address.lng) * kx, (lat - address.lat) * ky);
+  const mrt = file.mrt.filter((s) => s[2].some(([lat, lng]) => far(lat, lng) <= AROUND_REACH));
+  const kept = new Set(mrt.map(([name, line]) => `${name} ${line}`));
   const slice = {
     ...file,
-    mrt: file.mrt.filter((s) => s[2].some(([lat, lng]) => far(lat, lng) <= AROUND_REACH)),
+    mrt,
     school: file.school.filter((r) => far(r[1], r[2]) <= AROUND_REACH),
     food: file.food.filter((r) => far(r[1], r[2]) <= AROUND_REACH),
-    park: file.park.filter((r) => far(r[1], r[2]) <= AROUND_REACH)
+    park: file.park.filter((r) => far(r[1], r[2]) <= AROUND_REACH),
+    carpark: file.carpark.filter((r) => far(r[2], r[3]) <= CARPARK_SLICE),
+    centre: file.centre.filter((r) => far(r[1], r[2]) <= CENTRE_SLICE),
+    planned: file.planned.filter((r) => far(r[1], r[2]) <= PLANNED_SLICE),
+    coming: Object.fromEntries(Object.entries(file.coming).filter(([k]) => kept.has(k)))
   };
   const text = [
     '/**',
@@ -386,9 +402,9 @@ async function buildAround(address) {
     ` * of it, in the same format, built ${file.built.slice(0, 10)}. Written by scripts/build-demo.mjs from the`,
     ' * file `npm run around` writes; do not edit by hand. For the demo block with no network.',
     ' *',
-    ` * Contains information from ${[...new Set([slice.sources.mrt, ...slice.sources.school, slice.sources.food, slice.sources.park].map((s) => s.name))].join(', ')}`,
+    ` * Contains information from ${[...new Set([slice.sources.mrt, ...slice.sources.school, slice.sources.food, slice.sources.park, slice.sources.carpark, ...slice.sources.centre, slice.sources.rail].filter(Boolean).map((s) => s.name))].join(', ')}`,
     ' * from data.gov.sg, made available under the terms of the Singapore Open Data Licence version 1.0',
-    ' * https://data.gov.sg/open-data-licence.',
+    ' * https://data.gov.sg/open-data-licence. Planned stations\' lines and dates are from LTA\'s pages, as named.',
     ' */',
     '',
     "import type { AroundFile } from './around';",
@@ -398,7 +414,7 @@ async function buildAround(address) {
   ].join('\n');
   await writeFile(AROUND_OUT, text);
   console.log(
-    `Wrote ${AROUND_OUT}: ${slice.mrt.length} stations, ${slice.school.length} schools, ${slice.food.length} hawker centres, ${slice.park.length} park points, ${(Buffer.byteLength(text) / 1024).toFixed(1)} KB`
+    `Wrote ${AROUND_OUT}: ${slice.mrt.length} stations, ${slice.school.length} schools, ${slice.food.length} hawker centres, ${slice.park.length} park points, ${slice.carpark.length} car parks, ${slice.centre.length} pre-schools, ${slice.planned.length} planned stations, ${(Buffer.byteLength(text) / 1024).toFixed(1)} KB`
   );
 }
 

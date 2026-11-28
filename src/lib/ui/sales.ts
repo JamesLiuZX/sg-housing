@@ -195,22 +195,52 @@ export interface Lease {
 export const LEASE_YEARS = 99;
 
 /**
- * The lease: when it began (HDB's records of the block's resales), when it
- * ends, and how long is left today. Null where the records say nothing of
- * it, as for a block with no resales: the year a block was completed is not
- * the year its lease began, so it is not used in its place.
+ * What a lease is known by, as a shortlisted flat keeps it: the year it began,
+ * and the month it ends ("2075-08") where a sale published the lease left.
  */
-export function leaseOf(r: ResaleSummary | null, now: YearMonth): Lease | null {
-  if (!r?.leaseStart) return null;
+export interface LeaseKnown {
+  start: number;
+  end: string | null;
+}
+
+const isSummary = (r: ResaleSummary | LeaseKnown): r is ResaleSummary => 'sales' in r || 'recent' in r;
+
+/**
+ * The lease: when it began (HDB's records of the block's resales), when it
+ * ends, and how long is left at `now`. The one way Blk counts a lease, for the
+ * Sales sheet, the shortlist and the questions for the agent alike: from the
+ * block's resale record, or from what a shortlisted flat kept of it. Null
+ * where the records say nothing of it, as for a block with no resales: the
+ * year a block was completed is not the year its lease began, so it is never
+ * used in its place.
+ */
+export function leaseOf(r: ResaleSummary | LeaseKnown | null, now: YearMonth): Lease | null {
+  if (!r) return null;
+  if (!isSummary(r)) return r.start ? counted(r.start, r.end ? monthIndex(r.end) : Number.NaN, null, now) : null;
+  if (!r.leaseStart) return null;
   const start = r.leaseStart;
   const from = typeSales(r, null).find((s) => s.leaseStart === start && leaseMonths(s.remainingLease) !== null) ?? null;
-  if (from) {
-    const endI = monthIndex(from.month) + leaseMonths(from.remainingLease)!;
+  return counted(start, from ? monthIndex(from.month) + leaseMonths(from.remainingLease)! : Number.NaN, from, now);
+}
+
+/** A lease from its start year and, where known, the month it ends (as a month count), counted at `now`. */
+function counted(start: number, endI: number, from: Resale | null, now: YearMonth): Lease {
+  if (Number.isFinite(endI)) {
     const end = { year: Math.floor(endI / 12), month: (endI % 12) + 1 };
     return { start, end, endYear: end.year, left: Math.max(0, endI - monthIndex(now)), from };
   }
   const endYear = start + LEASE_YEARS;
   return { start, end: null, endYear, left: Math.max(0, endYear - now.year) * 12, from: null };
+}
+
+/** What to keep of a lease so leaseOf can count it again on another day. */
+export function leaseKnown(lease: Lease | null): LeaseKnown | null {
+  return lease ? { start: lease.start, end: lease.end ? `${lease.end.year}-${String(lease.end.month).padStart(2, '0')}` : null } : null;
+}
+
+/** "August 2075", or "2075" where only the year is known. */
+export function leaseEndWords(lease: Lease): string {
+  return lease.end ? monthLong(lease.end) : String(lease.endYear);
 }
 
 /** "90 years 9 months", "61 years", "11 months". */

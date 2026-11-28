@@ -743,8 +743,9 @@
     pointer-events: none;
     animation: rise-in 640ms var(--ease-out) 240ms both;
   }
+  /* Wide enough that the day's arc keeps about 110 px beside the time, Now and play; narrower, the storey drops below. */
   .sun {
-    flex: 1 1 240px;
+    flex: 1 1 340px;
     max-width: 440px;
     pointer-events: auto;
   }

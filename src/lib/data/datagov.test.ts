@@ -7,11 +7,19 @@ import {
   buildingKind,
   configureDataGov,
   HEIGHT_FIELDS,
+  median,
+  pickRent,
   PROPERTY_RESOURCE,
+  RENT_RESOURCE,
+  rentFlatType,
+  rentTable,
   RESALE_RESOURCE,
   summariseResales,
   toFacts,
-  toHeight
+  toHeight,
+  townKey,
+  townPrices,
+  townRent
 } from './datagov';
 import { blocked, datastore, json, mockFetch, type Call } from './fetch.fixture';
 
@@ -353,5 +361,106 @@ describe('blockHeights', () => {
     ctl.abort();
     expect(await blockHeights(NEIGHBOURS, { signal: ctl.signal })).toEqual([{ status: 'aborted' }, { status: 'aborted' }, { status: 'aborted' }]);
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe('the town’s prices', () => {
+  const TWELVE = ['2025-12', '2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11'];
+
+  it('takes the middle price, the mean of the middle two for an even count', () => {
+    expect(median([3, 1, 2])).toBe(2);
+    expect(median([4, 1, 3, 2])).toBe(3);
+    expect(median([460000, 455000])).toBe(457500);
+    expect(median([])).toBeNull();
+  });
+
+  it('asks once for one type in one town over the months, for the price alone', async () => {
+    const calls = mockFetch(() => datastore([{ resale_price: '460000' }, { resale_price: '455000.0' }, { resale_price: '512000' }], 3));
+    const r = await townPrices('Queenstown', '3 room', TWELVE);
+    expect(r).toMatchObject({ status: 'ok', data: { town: 'QUEENSTOWN', flatType: '3 ROOM', from: '2025-12', to: '2026-11', count: 3, median: 460000 } });
+    expect(calls).toHaveLength(1);
+    expect(resource(calls[0])).toBe(RESALE_RESOURCE);
+    expect(lists(calls[0])).toEqual({ town: 'QUEENSTOWN', flat_type: '3 ROOM', month: TWELVE });
+    expect(calls[0].url.searchParams.get('fields')).toBe('resale_price');
+    // Asked again, it answers from the device.
+    await townPrices('QUEENSTOWN', '3 ROOM', TWELVE);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('says none were sold rather than a price, and never gives a median of part of them', async () => {
+    mockFetch(() => datastore([]));
+    expect(await townPrices('BUKIT TIMAH', '1 ROOM', TWELVE)).toMatchObject({ status: 'ok', data: { count: 0, median: null } });
+    cacheClear();
+    mockFetch(() => datastore([{ resale_price: '1' }], 6000));
+    expect(await townPrices('TAMPINES', '4 ROOM', TWELVE)).toMatchObject({ status: 'unavailable', reason: 'bad-response' });
+  });
+
+  it('asks nothing about a town or months it cannot spell', async () => {
+    const calls = mockFetch(() => datastore([]));
+    expect(await townPrices('', '3 ROOM', TWELVE)).toEqual({ status: 'not-found' });
+    expect(await townPrices('CLEMENTI', '3 ROOM', [])).toEqual({ status: 'not-found' });
+    expect(await townPrices('CLEMENTI', '3 ROOM', ['Nov 2026'])).toEqual({ status: 'not-found' });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('fails soft offline', async () => {
+    mockFetch(blocked);
+    expect(await townPrices('CLEMENTI', '3 ROOM', TWELVE)).toMatchObject({ status: 'unavailable', reason: 'network' });
+  });
+});
+
+describe('HDB’s median rents', () => {
+  /** Rows as data.gov.sg served them on 28 Nov 2026: note "QUEENSTOWN " with a space, "CENTRAL", "na" and "-". */
+  const ROWS = [
+    { _id: 13300, quarter: '2026-Q2', town: 'QUEENSTOWN ', flat_type: '3-RM', median_rent: '3000' },
+    { _id: 13456, quarter: '2026-Q3', town: 'QUEENSTOWN ', flat_type: '3-RM', median_rent: '3050' },
+    { _id: 13410, quarter: '2026-Q3', town: 'CLEMENTI', flat_type: '3-RM', median_rent: '3100' },
+    { _id: 13360, quarter: '2026-Q3', town: 'CENTRAL', flat_type: '3-RM', median_rent: '3300' },
+    { _id: 13250, quarter: '2026-Q2', town: 'BUKIT TIMAH', flat_type: '3-RM', median_rent: '3400' },
+    { _id: 13401, quarter: '2026-Q3', town: 'BUKIT TIMAH', flat_type: '3-RM', median_rent: 'na' },
+    { _id: 13402, quarter: '2026-Q3', town: 'MARINE PARADE', flat_type: '3-RM', median_rent: '-' }
+  ];
+
+  it('writes the resale data’s flat types as the rent data does', () => {
+    expect(rentFlatType('3 ROOM')).toBe('3-RM');
+    expect(rentFlatType('1 room')).toBe('1-RM');
+    expect(rentFlatType('EXECUTIVE')).toBe('EXEC');
+    expect(rentFlatType('MULTI-GENERATION')).toBeNull();
+    expect(rentFlatType('STUDIO')).toBeNull();
+  });
+
+  it('matches towns across the two datasets', () => {
+    expect(townKey('QUEENSTOWN ')).toBe('QUEENSTOWN');
+    expect(townKey('CENTRAL AREA')).toBe('CENTRAL');
+    expect(townKey('central')).toBe('CENTRAL');
+    expect(townKey('KALLANG/WHAMPOA')).toBe('KALLANG/WHAMPOA');
+  });
+
+  it('takes each town’s latest quarter with a median, and keeps none where HDB published none', () => {
+    const table = rentTable(ROWS);
+    expect(table.latest).toBe('2026-Q3');
+    expect(pickRent(table, 'QUEENSTOWN', '3 ROOM')).toEqual({ town: 'QUEENSTOWN', flatType: '3 ROOM', quarter: '2026-Q3', rent: 3050, latest: '2026-Q3' });
+    expect(pickRent(table, 'CENTRAL AREA', '3 ROOM')).toMatchObject({ quarter: '2026-Q3', rent: 3300 });
+    // "na" in the latest quarter: the one before is the latest with a figure, and the answer says which.
+    expect(pickRent(table, 'BUKIT TIMAH', '3 ROOM')).toMatchObject({ quarter: '2026-Q2', rent: 3400, latest: '2026-Q3' });
+    expect(pickRent(table, 'MARINE PARADE', '3 ROOM')).toMatchObject({ quarter: null, rent: null });
+    expect(pickRent(table, 'TENGAH', '3 ROOM')).toMatchObject({ quarter: null, rent: null });
+  });
+
+  it('asks once per flat type for every town, and answers each town from it', async () => {
+    const calls = mockFetch(() => datastore(ROWS));
+    const q = ['2025-Q4', '2026-Q1', '2026-Q2', '2026-Q3', '2026-Q4'];
+    expect(await townRent('QUEENSTOWN', '3 ROOM', q)).toMatchObject({ status: 'ok', data: { quarter: '2026-Q3', rent: 3050 } });
+    expect(await townRent('CLEMENTI', '3 ROOM', q)).toMatchObject({ status: 'ok', data: { rent: 3100 } });
+    expect(calls).toHaveLength(1);
+    expect(resource(calls[0])).toBe(RENT_RESOURCE);
+    expect(lists(calls[0])).toEqual({ flat_type: '3-RM', quarter: q });
+  });
+
+  it('asks nothing for a type it has no rents for, and fails soft offline', async () => {
+    const calls = mockFetch(blocked);
+    expect(await townRent('CLEMENTI', 'MULTI-GENERATION', ['2026-Q3'])).toEqual({ status: 'not-found' });
+    expect(calls).toHaveLength(0);
+    expect(await townRent('CLEMENTI', '3 ROOM', ['2026-Q3'])).toMatchObject({ status: 'unavailable', reason: 'network' });
   });
 });

@@ -31,6 +31,7 @@ export {
   RESALE_SOURCE,
   type DataGovConfig
 } from './datagov';
+export { townPrices, townRent, RENT_SOURCE, type TownPrices, type TownRent } from './datagov';
 export { lookupBlock } from './lookup';
 export { lookupAgent, readAgentQuery, registerLink, isCurrent, dateWords, configureCea, CEA_SOURCE, CEA_REGISTER, CEA_CHECK_ADVICE, type Salesperson, type AgentFound, type AgentQuery, type CeaConfig } from './cea';
 export { knownNeighbourHeights, lookupNeighbourHeights, type NeighbourLookupOptions } from './neighbours';
@@ -49,6 +50,36 @@ export {
   type Place,
   type PlaceKind
 } from './around';
+export {
+  carParkWords,
+  levelWords,
+  CARPARK_REACH,
+  CENTRE_REACH,
+  PLANNED_REACH,
+  type CarPark,
+  type Centre,
+  type LineToCome,
+  type RailLine
+} from './around';
+export {
+  loadLots,
+  lotsNow,
+  loadForecast,
+  forecastAt,
+  weatherWords,
+  loadDengue,
+  dengueAt,
+  DENGUE_REACH,
+  LIVE_SOURCES,
+  sgClock,
+  sgDay,
+  sgNow,
+  type LotsFeed,
+  type LotsNow,
+  type ForecastFeed,
+  type Cluster,
+  type DengueHere
+} from './live';
 export { hdbStreet, streetKey, hdbBlock } from './street';
 export { MAX_ZOOM, TILE_PX, bundledMap, coverSquare, frameToPixel, fromWorldPixel, loadTile, loadTiles, pixelToFrame, rangeBounds, rangeRect, rectBounds, tileAt, tileUrl, tilesIn, toWorldPixel, type BundledMap, type MapStyle, type PixelRect, type TileId, type TileImage, type TileRange } from './tiles';
 export { cacheClear as clearDataCache } from './cache';

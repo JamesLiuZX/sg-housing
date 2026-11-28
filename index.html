@@ -7,16 +7,18 @@
     <title>Blk · A showflat for every flat</title>
     <meta name="description" content="Any HDB block in 3D from HDB's records, with a typical layout of its flats: where the sun falls hour by hour, and what HDB's renovation rules say about each wall. A computer-generated model, not a photograph." />
     <!--
-      Link previews in WhatsApp, Telegram and the rest. A static site gives every link the same card; the picture is
-      the app's own render of the demo flat (public/preview.jpg, 1200 x 630). Chat apps want its address in full, so it
-      names the GitHub Pages site: change both image addresses if the site moves to its own domain.
+      Link previews in WhatsApp, Telegram and the rest. A link with no flat in it gets this card; the picture is the
+      app's own render of the demo flat (public/preview.jpg, 1200 x 630). Chat apps want its address in full: on
+      Vercel, scripts/build-server.mjs writes the site's production address in front of both image addresses at build
+      time (VERCEL_PROJECT_PRODUCTION_URL); elsewhere they stay relative. A link to a flat gets its own tags and card
+      from the site's functions (api/_lib/page.ts, api/_lib/og.ts).
     -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Blk" />
     <meta property="og:locale" content="en_SG" />
     <meta property="og:title" content="Blk · A showflat for every flat" />
     <meta property="og:description" content="Any HDB block in 3D from HDB's records, with a typical layout of its flats: where the sun falls hour by hour, and what HDB's renovation rules say about each wall." />
-    <meta property="og:image" content="https://jamesliuzx.github.io/sg-housing/preview.jpg" />
+    <meta property="og:image" content="/preview.jpg" />
     <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -24,16 +26,13 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Blk · A showflat for every flat" />
     <meta name="twitter:description" content="Any HDB block in 3D from HDB's records, with a typical layout of its flats: where the sun falls hour by hour, and what HDB's renovation rules say about each wall." />
-    <meta name="twitter:image" content="https://jamesliuzx.github.io/sg-housing/preview.jpg" />
+    <meta name="twitter:image" content="/preview.jpg" />
     <meta name="twitter:image:alt" content="A computer-generated model of an HDB flat, cut away, with the day's path of the sun drawn round it." />
     <!-- Inline, so the single-file build fetches nothing of its own: the flat's outline, its living room window in sun orange. -->
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231e1f22'/%3E%3Cpath d='M5 9h22v13.9H11v-2.5H5Z' fill='none' stroke='%23fbf8f2' stroke-width='2.2' stroke-linejoin='round'/%3E%3Cpath d='M21.6 9h4.4' stroke='%23e07b39' stroke-width='3'/%3E%3C/svg%3E"
     />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=DM+Mono:wght@400;500&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
   </head>
   <body>
     <div id="app"></div>

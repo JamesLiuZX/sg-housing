@@ -1,0 +1,8 @@
+{
+  "//": "The site's functions (api/_lib) and their tests, with Node's types. `npm run check` checks these after the app.",
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": ["node", "vite/client"]
+  },
+  "include": ["./_lib/**/*.ts"]
+}

@@ -18,12 +18,14 @@
  */
 
 import { cacheGet, cachePut } from './cache';
-import { getJson, unavailable, untilAborted } from './http';
+import { getJson, siteApiBase, unavailable, untilAborted } from './http';
 import type { AddressHit, SearchHits, SearchResult } from './types';
 
 export interface OneMapConfig {
   /** Replaces https://www.onemap.gov.sg, e.g. with a proxy that adds the token itself. */
   baseUrl?: string | null;
+  /** A proxy that takes OneMap's search query at its own address and adds the token itself, such as the site's /api/onemap. */
+  searchUrl?: string | null;
   /** A OneMap API token, or a function returning a current one. Sent as the Authorization header, as OneMap documents. */
   token?: string | null | (() => string | null | Promise<string | null>);
 }
@@ -37,9 +39,36 @@ export function configureOneMap(next: OneMapConfig): void {
   probe = null;
 }
 
-/** True once `configureOneMap` has been given a token or a proxy: only then is OneMap asked anything. */
+/**
+ * True once `configureOneMap` has been given a token or a proxy: only then is
+ * OneMap asked anything. On a site with its own functions, the first call
+ * also asks the site, once, whether it searches OneMap with an account of its
+ * own (api/onemap answers only when the deployment has one); if it does,
+ * OneMap is turned on through it, and the token stays on the server.
+ */
 export function oneMapConfigured(): boolean {
-  return Boolean(config.baseUrl || config.token);
+  const on = Boolean(config.baseUrl || config.token || config.searchUrl);
+  if (!on) askSite();
+  return on;
+}
+
+let siteAsked: Promise<boolean> | null = null;
+
+/** Asks the site's /api/onemap whether it searches OneMap; turns OneMap on through it if so. Resolves whether it did. */
+export function askSite(): Promise<boolean> {
+  const api = siteApiBase();
+  if (!api) return Promise.resolve(false);
+  siteAsked ??= getJson(`${api}/onemap`, { service: 'onemap', sameOrigin: true, retries: 0, timeoutMs: 5000 }).then((r) => {
+    const yes = r.ok && (r.body as { configured?: unknown } | null)?.configured === true;
+    if (yes && !config.baseUrl && !config.token && !config.searchUrl) configureOneMap({ searchUrl: `${api}/onemap` });
+    return yes;
+  });
+  return siteAsked;
+}
+
+/** For tests: forget the site's answer. */
+export function forgetSiteOneMap(): void {
+  siteAsked = null;
 }
 
 /** Results are kept in memory only: what someone types in passing should not outlive the visit. */
@@ -156,6 +185,7 @@ async function authHeaders(): Promise<Record<string, string>> {
 
 function searchUrl(q: string, page: number): string {
   const params = new URLSearchParams({ searchVal: q, returnGeom: 'Y', getAddrDetails: 'Y', pageNum: String(page) });
+  if (config.searchUrl) return `${config.searchUrl}?${params}`;
   return `${config.baseUrl ?? DEFAULT_BASE}/api/common/elastic/search?${params}`;
 }
 

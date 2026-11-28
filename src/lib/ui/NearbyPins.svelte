@@ -9,8 +9,10 @@
   /**
    * What is round the block, standing on the map where it is: a dot on the
    * ground and its name over it, for the handful placesNear picks (the
-   * nearest station, the nearest primary school, and whatever else is within
-   * about 600 m). The stage frames the block close, so the nearest station and
+   * nearest station, the nearest primary school, the HDB car park that names
+   * the block or the nearest, a station still to be built within 1 km, and
+   * whatever else is within about 600 m). A planned station's dot is drawn
+   * hollow and dashed, as proposed work is on a drawing, and says so in words. The stage frames the block close, so the nearest station and
    * school are often off the view: then they are named beside the Nearby
    * button instead, each with an arrow that turns with the view toward where
    * it lies. Nothing is placed over the header, the scale, the dock or the
@@ -168,8 +170,9 @@
 
   const FOOD = /market|food|hawker/i;
   const label = (p: Place) => (p.kind === 'mrt' ? `${p.name} MRT` : p.kind === 'lrt' ? `${p.name} LRT` : p.name);
-  /** What a place is, where its name does not say: a hawker centre NEA names by its block and street. */
-  const kind = (p: Place) => (p.kind === 'food' && !FOOD.test(p.name) ? 'Hawker centre · ' : '');
+  /** What a place is, where its name does not say: a hawker centre NEA names by its block and street, a car park, a station not built. */
+  const kind = (p: Place) =>
+    p.kind === 'food' && !FOOD.test(p.name) ? 'Hawker centre · ' : p.kind === 'carpark' ? 'HDB car park · ' : p.kind === 'planned' ? 'Planned station · ' : '';
   /** A school as people say it, for the one-line form: "Henry Park Primary". */
   const said = (p: Place) => label(p).replace(/ Primary School$/, ' Primary');
 </script>
@@ -223,6 +226,12 @@
     box-shadow:
       0 0 0 2px var(--surface),
       0 0 0 6px rgb(var(--surface-rgb) / 0.4);
+  }
+  /* Not built yet: hollow, its ring dashed. */
+  .pin[data-kind='planned'] .dot {
+    background: var(--surface);
+    box-shadow: 0 0 0 4px rgb(var(--surface-rgb) / 0.4);
+    border: 1.5px dashed var(--ink);
   }
   .stem {
     position: absolute;

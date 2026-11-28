@@ -154,6 +154,10 @@ a {
   outline: 2px solid var(--ink);
   outline-offset: 3px;
 }
+/* A heading that takes focus when the stage changes is a place to start reading from, not a control: no ring. */
+[data-focus][tabindex='-1']:focus-visible {
+  outline: none;
+}
 
 /* ── The page ───────────────────────────────────────────────────────────── */
 

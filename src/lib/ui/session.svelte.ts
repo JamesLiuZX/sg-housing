@@ -6,6 +6,7 @@ import { northForFacing } from '../plan/facing';
 import { mirror } from '../plan/mirror';
 import { templateById, templates, type Candidate, type Template } from '../plan/templates';
 import type { Plan, Wall } from '../plan/types';
+import { outlookOf, type Outlook } from '../sg/outlook';
 import { openScene, roomsAt, shadeScene, shutWindows, sunDay, sunYear, windowsAt, type DaySun, type RoomDay, type ShadeScene } from '../sg/shade';
 import { dayPath, sunAt, sunTimes, type SunDate } from '../sg/solar';
 import { T0, T1 } from './arc';
@@ -26,7 +27,7 @@ import { facingOf, sunSummary } from './sunText';
 export type Stage = 'landing' | 'opening' | 'block' | 'entering' | 'leaving' | 'explore' | 'walk';
 
 /** What can open in the sheet. One at a time. */
-export type SheetName = 'share' | 'sales' | 'nearby' | 'year' | 'rule' | 'shortlist' | 'method';
+export type SheetName = 'share' | 'sales' | 'nearby' | 'year' | 'rule' | 'shortlist' | 'method' | 'view';
 
 export interface SessionInit {
   lens?: Lens | null;
@@ -117,6 +118,10 @@ export class Session {
   furnished = $state(true);
   /** The asking price given (typed, or read from pasted listing text), and the flat it is for. See `asking`. */
   #asked = $state.raw<Asked | null>(null);
+  /** The youngest buyer's age, if given in the Sales sheet, for the lease against 95. Kept for the visit and every flat in it; never saved, never sent. */
+  buyerAge = $state<number | null>(null);
+  /** The postal code of the parents' or children's home, as typed in the Sales sheet, for the grant's 4 km. Kept for the visit only; looked up as a search is. */
+  kinPostal = $state('');
   /** The sheet that is open, if any. Set it to open one; null closes it. See Sheets.svelte. */
   sheet = $state<SheetName | null>(null);
   /** The wall chosen in the Rules lens. Set by the engine's `wall` hook. */
@@ -224,6 +229,11 @@ export class Session {
     return this.#clock.current;
   }
 
+  /** The minutes of the day the sun is on its way to: where `minutes` settles. */
+  get aim(): number {
+    return this.#clock.target;
+  }
+
   readonly date: SunDate = $derived({ year: YEAR, month: this.month, day: 21 });
   readonly path = $derived(dayPath(this.date));
   readonly times = $derived(sunTimes(this.date));
@@ -278,6 +288,8 @@ export class Session {
   readonly shutKey = $derived(shutWindows(this.windows).sort().join(','));
   readonly summary = $derived.by(() => sunSummary(this.plan, this.rooms, this.day, this.sun, this.minutes, this.times.rise));
   readonly facing = $derived.by(() => facingOf(this.plan, this.bearing));
+  /** What each window looks at from this storey (sg/outlook.ts). Null for the typical flat, which stands in no block. */
+  readonly outlook: Outlook | null = $derived(outlookOf(this.shade, this.plan, this.storey));
 
   // ── Choosing a flat in a block ──
 

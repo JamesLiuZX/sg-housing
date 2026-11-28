@@ -122,7 +122,7 @@
     </p>
   </section>
 
-  <!-- sg/solar.ts (and solar.test.ts), sg/shade.ts, sg/rules.ts, shortlist.svelte.ts leaseLeft -->
+  <!-- sg/solar.ts (and solar.test.ts), sg/shade.ts, sg/rules.ts, ui/sales.ts leaseOf, sg/buying.ts -->
   <section>
     <h3>What Blk works out</h3>
     <p>
@@ -135,7 +135,11 @@
       <strong>The rules.</strong> Each wall’s verdict is written by hand from HDB’s published renovation guidelines and links to the page it rests on. It is typical
       for the flat type: the flat’s own floor plan and HDB’s permit decide.
     </p>
-    <p><strong>Lease left.</strong> Ninety-nine years from the year the lease began, as the resale records give it. HDB counts from the month, which the records do not give.</p>
+    <p>
+      <strong>Lease left.</strong> From the lease HDB recorded as left at the block’s latest resale, counted on to today; where no sale gives it, 99 years from the
+      year the lease began; never from the year the block was completed. The rules on buying, from the lease against a buyer’s age to the ethnic quotas, are written
+      by hand from CPF Board’s and HDB’s pages, and each says the day it was read.
+    </p>
   </section>
 
   <section>
@@ -148,26 +152,29 @@
     </ul>
   </section>
 
-  <!-- data/search.ts, data/addresses.ts, data/datagov.ts, data/tiles.ts, index.html fonts, data/cache.ts, shortlist.svelte.ts, ui/params.ts -->
+  <!-- data/search.ts, data/addresses.ts, data/datagov.ts, data/tiles.ts, data/cache.ts, shortlist.svelte.ts, ui/params.ts -->
   <section>
     <h3>Your data</h3>
     <p>No account, no sign-in, no analytics, no advertising.</p>
     <p>
       Search runs on this device, over a list of every HDB block that comes with Blk. What you type or paste is not sent anywhere. Besides Blk’s own files, your
-      browser talks to three services:
+      browser talks to two services:
     </p>
     <ul class="who">
       <li>
-        <strong>data.gov.sg</strong>, sent a block’s number and street when you open it, to read HDB’s records for it and for the blocks round it; and, if you check an
-        agent, the name or registration number you type, to read CEA’s register.
+        <strong>data.gov.sg</strong>, sent a block’s number and street when you open it, to read HDB’s records for it and for the blocks round it; its town and a flat
+        type, for the town’s prices and HDB’s median rents; and, if you check an agent, the name or registration number you type, to read CEA’s register.
+        While Nearby is open it also reads HDB’s live count of free car park lots and NEA’s dengue clusters, and Now reads NEA’s two-hour forecast: each is the
+        whole island’s answer, the same for every block, so it says nothing about which one you are looking at.
+        On Blk’s own site these go by way of Blk’s server, which keeps HDB’s records for up to a day so the next look-up is quicker, and keeps nothing about agents.
       </li>
       <li><strong>OneMap</strong>, asked for the street map round the block, so it sees which part of the map is shown.</li>
-      <li><strong>Google Fonts</strong>, asked for the typefaces.</li>
     </ul>
     <p>
       Your shortlist and the last flat you looked at stay in this browser, and records read are kept here for up to a week so a block opens faster. Clearing this
       site’s data removes both. A link you share names the flat and the view, nothing about you.
     </p>
+    <p>In Sales, the youngest buyer’s age and the postal code of a parent’s or child’s home stay in this tab for the visit: never saved, and the postal code is found as a search is.</p>
   </section>
 
   <section>

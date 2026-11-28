@@ -392,3 +392,161 @@ export async function blockHeights(refs: readonly BlockRef[], options: { signal?
   }
   return out;
 }
+
+// ---------------------------------------------------------------------------
+// The town: one flat type's resales across the block's town, and HDB's median rent for it.
+// Only the town and the flat type leave the device.
+
+export const RENT_RESOURCE = 'd_23000a00c52996c55106084ed0339566';
+export const RENT_SOURCE: DataSource = Object.freeze({
+  name: 'Median Rent by Town and Flat Type',
+  url: `https://data.gov.sg/datasets/${RENT_RESOURCE}/view`
+});
+
+/** HDB publishes median rents each quarter; a day is soon enough to see a new one. */
+const RENT_TTL_MS = DAY;
+/** The busiest town and type has about a thousand resales a year (Tampines 4-room, 996 in the year to November 2026). */
+const TOWN_LIMIT = 5000;
+
+/** The middle value; for an even count, the mean of the middle two, rounded. Null for none. Pure. */
+export function median(values: readonly number[]): number | null {
+  const v = values.filter((x) => Number.isFinite(x)).sort((a, b) => a - b);
+  if (!v.length) return null;
+  const mid = v.length >> 1;
+  return v.length % 2 ? v[mid] : Math.round((v[mid - 1] + v[mid]) / 2);
+}
+
+export interface TownPrices {
+  /** As the resale data names it: "QUEENSTOWN". */
+  town: string;
+  flatType: string;
+  /** The first and last month asked about: "2025-12", "2026-11". */
+  from: string;
+  to: string;
+  /** Resales registered in those months. */
+  count: number;
+  /** Their median price, S$; null when there were none. */
+  median: number | null;
+}
+
+const MONTH = /^\d{4}-\d{2}$/;
+
+/**
+ * The resales of one flat type in a town over some months (the resale data's
+ * months, "2026-11"): how many, and their median price. One datastore search,
+ * for the price column only; the answer kept on the device for a day, and on
+ * Blk's own site shared through its gateway. `not-found` for a town or months
+ * that cannot be asked about.
+ */
+export function townPrices(town: string, flatType: string, months: readonly string[], options: { signal?: AbortSignal } = {}): Promise<Result<TownPrices>> {
+  const t = town.trim().toUpperCase();
+  const type = flatType.trim().toUpperCase();
+  if (!t || !type || !months.length || !months.every((m) => MONTH.test(m))) return Promise.resolve({ status: 'not-found' });
+  const from = months[0];
+  const to = months[months.length - 1];
+  const key = `town:${t}|${type}|${from}|${to}|${months.length}`;
+  const hit = fromCache<TownPrices>(key);
+  if (hit) return Promise.resolve(hit);
+  return shared<TownPrices>(
+    key,
+    async () => {
+      const r = await datastore(RESALE_RESOURCE, { filters: JSON.stringify({ town: t, flat_type: type, month: [...months] }), fields: 'resale_price', limit: String(TOWN_LIMIT) }, options.signal);
+      if (!r.ok) return r.result;
+      // Never a median of part of the sales.
+      if (r.total > r.records.length) return unavailableTown('more sales than one search returns');
+      const prices = r.records.map((x) => num(x.resale_price)).filter((p) => p > 0);
+      const data: TownPrices = { town: t, flatType: type, from, to, count: prices.length, median: median(prices) };
+      cachePut(key, data, RESALES_TTL_MS, true);
+      return { status: 'ok', data, fetchedAt: Date.now() };
+    },
+    options.signal
+  );
+}
+
+function unavailableTown(detail: string): Result<never> {
+  return { status: 'unavailable', service: 'datagov', reason: 'bad-response', detail };
+}
+
+/** The resale data's flat type as HDB's rent data writes it ("3 ROOM" is "3-RM"); null for a type it has no rents for. Pure. */
+export function rentFlatType(flatType: string): string | null {
+  const t = flatType.trim().toUpperCase();
+  const n = /^([1-5]) ROOM$/.exec(t);
+  if (n) return `${n[1]}-RM`;
+  return t === 'EXECUTIVE' ? 'EXEC' : null;
+}
+
+/**
+ * A town as both datasets can be matched by: trimmed (the rent data writes
+ * "QUEENSTOWN " in recent quarters), spaced once, and the city centre by one
+ * name ("CENTRAL AREA" in the resale data, "CENTRAL" in the rent data). Pure.
+ */
+export function townKey(town: string): string {
+  const t = town.trim().toUpperCase().replace(/\s+/g, ' ');
+  return t === 'CENTRAL AREA' ? 'CENTRAL' : t;
+}
+
+export interface TownRent {
+  /** As the resale data names it. */
+  town: string;
+  flatType: string;
+  /** The latest of the quarters asked about with a median for this town and type: "2026-Q3"; null when none has one. */
+  quarter: string | null;
+  /** HDB's median monthly rent then, S$. */
+  rent: number | null;
+  /** The latest quarter HDB has published for any town, of those asked about. */
+  latest: string | null;
+}
+
+/** Per flat type, every town's medians in the quarters asked about, newest first: what one search gives and what is kept. */
+interface RentTable {
+  latest: string | null;
+  towns: Record<string, [quarter: string, rent: number | null][]>;
+}
+
+/** The rent data's rows to a table by town. "na" and "-" (no median published) are kept as null. Pure; exported for tests. */
+export function rentTable(records: Record<string, unknown>[]): RentTable {
+  const towns: RentTable['towns'] = {};
+  let latest: string | null = null;
+  for (const r of records) {
+    const quarter = text(r.quarter);
+    if (!/^\d{4}-Q[1-4]$/.test(quarter)) continue;
+    const raw = text(r.median_rent);
+    const rent = /^\d+(\.\d+)?$/.test(raw) ? Math.round(Number(raw)) : null;
+    (towns[townKey(text(r.town))] ??= []).push([quarter, rent]);
+    if (!latest || quarter > latest) latest = quarter;
+  }
+  for (const list of Object.values(towns)) list.sort((a, b) => (a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0));
+  return { latest, towns };
+}
+
+/** A town's latest median from a table. Pure; exported for tests. */
+export function pickRent(table: RentTable, town: string, flatType: string): TownRent {
+  const got = (table.towns[townKey(town)] ?? []).find(([, rent]) => rent !== null);
+  return { town: town.trim().toUpperCase(), flatType: flatType.trim().toUpperCase(), quarter: got?.[0] ?? null, rent: got?.[1] ?? null, latest: table.latest };
+}
+
+/**
+ * HDB's median rent for a flat type in a town, from the latest of `quarters`
+ * ("2026-Q3") that has one. One datastore search per flat type covers every
+ * town, so the same answer serves every block; kept on the device for a day.
+ * `not-found` for a type the rent data does not cover (studio, multi-generation).
+ */
+export function townRent(town: string, flatType: string, quarters: readonly string[], options: { signal?: AbortSignal } = {}): Promise<Result<TownRent>> {
+  const type = rentFlatType(flatType);
+  if (!town.trim() || !type || !quarters.length || !quarters.every((q) => /^\d{4}-Q[1-4]$/.test(q))) return Promise.resolve({ status: 'not-found' });
+  const key = `rent:${type}|${quarters.join(',')}`;
+  const answer = (r: Result<RentTable>): Result<TownRent> => (r.status === 'ok' ? { status: 'ok', data: pickRent(r.data, town, flatType), fetchedAt: r.fetchedAt } : r);
+  const hit = fromCache<RentTable>(key);
+  if (hit) return Promise.resolve(answer(hit));
+  return shared<RentTable>(
+    key,
+    async () => {
+      const r = await datastore(RENT_RESOURCE, { filters: JSON.stringify({ flat_type: type, quarter: [...quarters] }), limit: '1000' }, options.signal);
+      if (!r.ok) return r.result;
+      const table = rentTable(r.records);
+      cachePut(key, table, RENT_TTL_MS, true);
+      return { status: 'ok', data: table, fetchedAt: Date.now() };
+    },
+    options.signal
+  ).then(answer);
+}

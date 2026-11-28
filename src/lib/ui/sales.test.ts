@@ -6,6 +6,8 @@ import {
   dollars,
   niceTicks,
   lastMonths,
+  leaseEndWords,
+  leaseKnown,
   leaseMonths,
   leaseOf,
   monthIndex,
@@ -181,6 +183,24 @@ describe('the lease', () => {
   it('says nothing for a block whose records do not give it', () => {
     expect(leaseOf(null, NOV_2026)).toBeNull();
     expect(leaseOf({ recent: [], sales: [], leaseStart: null } as unknown as ResaleSummary, NOV_2026)).toBeNull();
+    expect(leaseOf({ start: 0, end: null }, NOV_2026)).toBeNull();
+  });
+
+  it('counts a lease kept with a shortlisted flat exactly as it counts the record, on any later day', () => {
+    const fresh = leaseOf(SUMMARY, NOV_2026)!;
+    const kept = leaseKnown(fresh)!;
+    expect(kept).toEqual({ start: 2018, end: '2117-08' });
+    expect(leaseOf(kept, NOV_2026)).toMatchObject({ start: 2018, end: fresh.end, endYear: 2117, left: fresh.left });
+    // A year on, a year less.
+    expect(leaseOf(kept, { year: 2027, month: 11 })!.left).toBe(fresh.left - 12);
+    // A 1976 lease known only by its year: 99 years from it.
+    expect(leaseOf({ start: 1976, end: null }, NOV_2026)).toMatchObject({ end: null, endYear: 2075, left: 49 * 12 });
+    expect(leaseKnown(null)).toBeNull();
+  });
+
+  it('says when it ends, to the month where the record gives it', () => {
+    expect(leaseEndWords(leaseOf(SUMMARY, NOV_2026)!)).toBe('August 2117');
+    expect(leaseEndWords(leaseOf({ start: 1976, end: null }, NOV_2026)!)).toBe('2075');
   });
 
   it('reads the ways the remaining lease is written', () => {

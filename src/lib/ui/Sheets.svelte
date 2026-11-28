@@ -9,6 +9,7 @@
   import SalesSheet from './sheets/SalesSheet.svelte';
   import ShareSheet from './sheets/ShareSheet.svelte';
   import ShortlistSheet from './sheets/ShortlistSheet.svelte';
+  import ViewSheet from './sheets/ViewSheet.svelte';
   import YearSheet from './sheets/YearSheet.svelte';
 
   /**
@@ -26,7 +27,8 @@
     year: { title: 'Sun through the year', content: YearSheet },
     rule: { title: 'The rule in full', content: RuleSheet },
     shortlist: { title: 'Shortlist', content: ShortlistSheet },
-    method: { title: 'How Blk works', content: MethodSheet }
+    method: { title: 'How Blk works', content: MethodSheet },
+    view: { title: 'View and facing', content: ViewSheet }
   };
 
   // The sheet keeps its content while it slides away, so it does not empty on the way out.

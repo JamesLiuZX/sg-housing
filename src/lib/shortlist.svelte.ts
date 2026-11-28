@@ -1,8 +1,10 @@
 import { untrack } from 'svelte';
 import type { AddressHit } from './data';
+import { briefOf, type Brief } from './sg/outlook';
 import type { DaySun } from './sg/shade';
 import { faceOf, readParams, writeParams, type LinkParams } from './ui/params';
 import { ok } from './ui/place';
+import { leaseKnown, leaseOf, thisMonth, type Lease, type LeaseKnown, type YearMonth } from './ui/sales';
 import type { Arrival, Session } from './ui/session.svelte';
 
 /**
@@ -16,7 +18,7 @@ import type { Arrival, Session } from './ui/session.svelte';
  * name, each saved flat keeps what the comparison shows, as it stood when the
  * flat was last on screen: the address, the type and size, the asking price
  * given, the block's last sale of that type, the lease, which way the living
- * room faces and its afternoon sun with the neighbouring blocks counted
+ * room faces, what it looks at, and its afternoon sun with the neighbouring blocks counted
  * (sg/shade.ts). So the list opens at once, offline, without asking any
  * service again, and says how fresh it is.
  *
@@ -77,13 +79,17 @@ export interface Saved {
   /** The block's latest resale of this flat type, and how many there have been since January 2017. */
   lastSale: SavedSale | null;
   sales: number;
-  /** The year the 99-year lease began, from the resale records; else the year the block was completed. */
+  /** The year the 99-year lease began, from the resale records; never the year the block was completed. */
   leaseStart: number | null;
+  /** The lease as ui/sales.ts leaseOf read it from the records, end month and all; missing in flats saved before it was kept. */
+  lease?: LeaseKnown | null;
   completed: number | null;
   /** Bearing the living room's window looks out on, and its compass point. */
   facing: { deg: number; point: string };
   /** Null until worked out (it takes a moment; see refresh). */
   sun: AfternoonSun | null;
+  /** What the living room looks at from the storey; null for the typical flat, which stands in no block; missing in flats saved before it was kept. */
+  view?: Brief | null;
 }
 
 const KEY = 'blk:shortlist';
@@ -92,9 +98,6 @@ const VERSION = 1;
 const MOST = 40;
 /** Solar noon here is near 1 pm. */
 const NOON = 13 * 60;
-/** The lease every HDB flat is sold on. */
-export const LEASE_YEARS = 99;
-
 // ── Storage ─────────────────────────────────────────────────────────────────
 
 export type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -179,9 +182,9 @@ export function afternoonOf(year: readonly DaySun[], room: string | null, placed
   return seen ? out : null;
 }
 
-/** Years of the lease left, by the year it began: HDB counts from the month, which the records do not give, so this is to within a year. */
-export function leaseLeft(leaseStart: number, now: Date = new Date()): number {
-  return Math.max(0, LEASE_YEARS - (now.getFullYear() - leaseStart));
+/** A saved flat's lease, counted at `now` the one way Blk counts a lease (ui/sales.ts leaseOf); a flat saved before the end month was kept counts from its start year. */
+export function savedLease(s: Pick<Saved, 'lease' | 'leaseStart'>, now: YearMonth = thisMonth()): Lease | null {
+  return leaseOf(s.lease ?? (s.leaseStart ? { start: s.leaseStart, end: null } : null), now);
 }
 
 /**
@@ -214,9 +217,11 @@ export function savedOf(session: Session, { now = Date.now(), sun = true, before
     lastSale: last ? { price: last.price, month: last.month, storeys: last.storeyRange, area: last.floorArea } : null,
     sales: resales?.layouts.filter((l) => l.flatType === type).reduce((n, l) => n + l.count, 0) ?? 0,
     leaseStart: resales?.leaseStart ?? null,
+    lease: leaseKnown(leaseOf(resales, thisMonth(new Date(now)))),
     completed: facts?.yearCompleted || null,
     facing: { deg: session.facing.deg, point: session.facing.point },
-    sun: sun ? afternoonOf(session.year, living, session.placed) : (before?.sun ?? null)
+    sun: sun ? afternoonOf(session.year, living, session.placed) : (before?.sun ?? null),
+    view: briefOf(session.outlook, session.plan, living)
   };
 }
 
