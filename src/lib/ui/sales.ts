@@ -1,5 +1,5 @@
 import type { BlockFacts, Resale, ResaleSummary } from '../data';
-import { storeyRange, storeyTag, typeWords } from './place';
+import { sqmText, storeyRange, storeyTag, typeWords } from './place';
 
 /**
  * What Blk says about a block's resales: the sales of one flat type, the
@@ -102,19 +102,50 @@ export function spread(sales: readonly Resale[]): Spread | null {
 }
 
 /**
- * Where an asking price sits against the sales of its flat type, in one
- * exact sentence: against the latest sale on the chosen storeys, else the
- * latest of that type anywhere in the block. A comparison, never a verdict.
- * `sales` is the type's sales, newest first.
+ * Two floor areas are the same size of flat within this many square metres,
+ * or 4 per cent of the larger, whichever is more: HDB records areas to the
+ * square metre, and flats of one model differ by a metre or two.
  */
-export function askingSentence(asking: number, sales: readonly Resale[], storey: number, flatType: string): string {
-  const here = sales.find((s) => onStorey(s, storey));
-  const ref = here ?? sales[0];
+export const SAME_SIZE_SQM = 3;
+
+export function sameSize(a: number, b: number): boolean {
+  return a > 0 && b > 0 && Math.abs(a - b) <= Math.max(SAME_SIZE_SQM, 0.04 * Math.max(a, b));
+}
+
+/** The floor area these sales were most often of, m²; between equals, the latest sale's. Null when none records one. */
+export function usualArea(sales: readonly Resale[]): number | null {
+  const counts = new Map<number, number>();
+  for (const s of sales) if (s.floorArea > 0) counts.set(s.floorArea, (counts.get(s.floorArea) ?? 0) + 1);
+  let best: number | null = null;
+  let most = 0;
+  // Sales come newest first, so the first area to reach a count is the latest one with it.
+  for (const s of sales) {
+    const n = counts.get(s.floorArea) ?? 0;
+    if (n > most) [best, most] = [s.floorArea, n];
+  }
+  return best;
+}
+
+/**
+ * Where an asking price sits against the sales of its flat type, in one
+ * exact sentence, like with like: against sales of the same type and the same
+ * size (`area`, m², the flat's; else the size this type was most often sold
+ * at), the latest on the chosen storeys, else the latest in the block. The
+ * sentence names the size and storeys of the sale it compared with. A
+ * comparison, never a verdict. `sales` is the type's sales, newest first.
+ */
+export function askingSentence(asking: number, sales: readonly Resale[], storey: number, flatType: string, area: number | null = null): string {
   const type = typeWords(flatType);
-  if (!ref) return `No ${type} flat in this block has a resale on record since January 2017, so there is no sale to set ${dollars(asking)} against.`;
+  if (!sales.length) return `No ${type} flat in this block has a resale on record since January 2017, so there is no sale to set ${dollars(asking)} against.`;
+  const size = area && area > 0 ? area : usualArea(sales);
+  const like = size ? sales.filter((s) => sameSize(s.floorArea, size)) : [...sales];
+  const here = like.find((s) => onStorey(s, storey));
+  const ref = here ?? like[0];
+  if (!ref) return `No ${type} flat of about ${sqmText(size!)} in this block has a resale on record since January 2017, so there is no sale like it to set ${dollars(asking)} against.`;
   const d = Math.round(asking) - Math.round(ref.price);
   const how = d === 0 ? 'the same as' : `${dollars(d)} ${d > 0 ? 'above' : 'below'}`;
-  const which = here ? 'the last sale on these storeys' : `the last ${type} sale in this block, on ${rangeWords(ref)}`;
+  const flat = ref.floorArea > 0 ? `a ${type} flat of ${sqmText(ref.floorArea)}` : `a ${type} flat`;
+  const which = here ? `the last sale of ${flat} on these storeys` : `the last sale of ${flat} in this block, on ${rangeWords(ref)}`;
   return `${dollars(asking)} is ${how} ${which}, in ${monthLong(ref.month)}.`;
 }
 
@@ -164,22 +195,52 @@ export interface Lease {
 export const LEASE_YEARS = 99;
 
 /**
- * The lease: when it began (HDB's records of the block's resales), when it
- * ends, and how long is left today. Null where the records say nothing of
- * it, as for a block with no resales: the year a block was completed is not
- * the year its lease began, so it is not used in its place.
+ * What a lease is known by, as a shortlisted flat keeps it: the year it began,
+ * and the month it ends ("2075-08") where a sale published the lease left.
  */
-export function leaseOf(r: ResaleSummary | null, now: YearMonth): Lease | null {
-  if (!r?.leaseStart) return null;
+export interface LeaseKnown {
+  start: number;
+  end: string | null;
+}
+
+const isSummary = (r: ResaleSummary | LeaseKnown): r is ResaleSummary => 'sales' in r || 'recent' in r;
+
+/**
+ * The lease: when it began (HDB's records of the block's resales), when it
+ * ends, and how long is left at `now`. The one way Blk counts a lease, for the
+ * Sales sheet, the shortlist and the questions for the agent alike: from the
+ * block's resale record, or from what a shortlisted flat kept of it. Null
+ * where the records say nothing of it, as for a block with no resales: the
+ * year a block was completed is not the year its lease began, so it is never
+ * used in its place.
+ */
+export function leaseOf(r: ResaleSummary | LeaseKnown | null, now: YearMonth): Lease | null {
+  if (!r) return null;
+  if (!isSummary(r)) return r.start ? counted(r.start, r.end ? monthIndex(r.end) : Number.NaN, null, now) : null;
+  if (!r.leaseStart) return null;
   const start = r.leaseStart;
   const from = typeSales(r, null).find((s) => s.leaseStart === start && leaseMonths(s.remainingLease) !== null) ?? null;
-  if (from) {
-    const endI = monthIndex(from.month) + leaseMonths(from.remainingLease)!;
+  return counted(start, from ? monthIndex(from.month) + leaseMonths(from.remainingLease)! : Number.NaN, from, now);
+}
+
+/** A lease from its start year and, where known, the month it ends (as a month count), counted at `now`. */
+function counted(start: number, endI: number, from: Resale | null, now: YearMonth): Lease {
+  if (Number.isFinite(endI)) {
     const end = { year: Math.floor(endI / 12), month: (endI % 12) + 1 };
     return { start, end, endYear: end.year, left: Math.max(0, endI - monthIndex(now)), from };
   }
   const endYear = start + LEASE_YEARS;
   return { start, end: null, endYear, left: Math.max(0, endYear - now.year) * 12, from: null };
+}
+
+/** What to keep of a lease so leaseOf can count it again on another day. */
+export function leaseKnown(lease: Lease | null): LeaseKnown | null {
+  return lease ? { start: lease.start, end: lease.end ? `${lease.end.year}-${String(lease.end.month).padStart(2, '0')}` : null } : null;
+}
+
+/** "August 2075", or "2075" where only the year is known. */
+export function leaseEndWords(lease: Lease): string {
+  return lease.end ? monthLong(lease.end) : String(lease.endYear);
 }
 
 /** "90 years 9 months", "61 years", "11 months". */

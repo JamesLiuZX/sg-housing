@@ -84,6 +84,10 @@ export class Session {
   furnished = $state(true);
   /** The price the seller is asking, S$, when the person has given one (typed, or read from pasted listing text). */
   asking = $state<number | null>(null);
+  /** The youngest buyer's age, if given in the Sales sheet, for the lease against 95. Kept for the visit and every flat in it; never saved, never sent. */
+  buyerAge = $state<number | null>(null);
+  /** The postal code of the parents' or children's home, as typed in the Sales sheet, for the grant's 4 km. Kept for the visit only; looked up as a search is. */
+  kinPostal = $state('');
   /** The sheet that is open, if any. Set it to open one; null closes it. See Sheets.svelte. */
   sheet = $state<SheetName | null>(null);
   /** The wall chosen in the Rules lens. Set by the engine's `wall` hook. */
@@ -164,6 +168,11 @@ export class Session {
    */
   get minutes(): number {
     return this.#clock.current;
+  }
+
+  /** The minutes of the day the sun is on its way to: where `minutes` settles. */
+  get aim(): number {
+    return this.#clock.target;
   }
 
   readonly date: SunDate = $derived({ year: YEAR, month: this.month, day: 21 });

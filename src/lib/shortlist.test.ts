@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { lookupDemo } from './data/demo';
 import type { DaySun } from './sg/shade';
-import { afternoonOf, arrivalOf, flatKey, leaseLeft, readStore, savedOf, setShortlistStorage, shortlist, type StorageLike } from './shortlist.svelte';
+import { afternoonOf, arrivalOf, flatKey, readStore, savedLease, savedOf, setShortlistStorage, shortlist, type StorageLike } from './shortlist.svelte';
 import { readParams } from './ui/params';
+import { leaseOf } from './ui/sales';
 import { Session } from './ui/session.svelte';
 
 /** The bundled block's flat on its north-north-west side, as in the link tests. */
@@ -179,10 +180,18 @@ describe('the last flat looked at', () => {
 });
 
 describe('the lease and the sun, worked out', () => {
-  it('counts the lease left from the year it began', () => {
-    expect(leaseLeft(2015, new Date('2026-11-28'))).toBe(88);
-    expect(leaseLeft(1979, new Date('2026-11-28'))).toBe(52);
-    expect(leaseLeft(1900, new Date('2026-11-28'))).toBe(0);
+  it('counts the lease left the way the Sales sheet does, to the month the records give', () => {
+    const s = demoFlat();
+    const saved = savedOf(s, { now: Date.parse('2026-11-28') })!;
+    const nov = { year: 2026, month: 11 };
+    // The same figure the Sales sheet shows for the block, from the same function.
+    expect(savedLease(saved, nov)).toEqual({ ...leaseOf(s.resales, nov)!, from: null });
+    expect(saved.lease?.end).toMatch(/^\d{4}-\d{2}$/);
+    // A flat saved before the end month was kept counts 99 years from the year the lease began.
+    expect(savedLease({ leaseStart: 2015 }, nov)!.left).toBe(88 * 12);
+    expect(savedLease({ leaseStart: 1979, lease: undefined }, nov)!.left).toBe(52 * 12);
+    expect(savedLease({ leaseStart: 1900 }, nov)!.left).toBe(0);
+    expect(savedLease({ leaseStart: null }, nov)).toBeNull();
   });
 
   it('counts only direct sun after 1 pm, month by month', () => {

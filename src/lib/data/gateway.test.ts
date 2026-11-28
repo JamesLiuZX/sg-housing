@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cacheClear } from './cache';
 import { configureCea, lookupAgent } from './cea';
-import { blockFacts, blockHeights, blockResales, configureDataGov } from './datagov';
+import { blockFacts, blockHeights, blockResales, configureDataGov, townPrices, townRent } from './datagov';
 import { datastore, mockFetch } from './fetch.fixture';
 import { DATASETS, DATASTORE, ENDPOINTS, pollDownloadUrl, routeDataset, routeGateway, routeUpstream, type Routed } from './gateway';
 
@@ -9,6 +9,7 @@ const BASE = 'https://data.gov.sg/api/action/datastore_search';
 const PROPERTY = 'd_17f5382f26140b1fdae0ba2ef6239d2f';
 const RESALE = 'd_8b84c4ee58e3cfc0ece0d773c8ca6abc';
 const CEA = 'd_07c63be0f37e6e59c07a4ddc2fd87fcb';
+const RENT = 'd_23000a00c52996c55106084ed0339566';
 
 const gw = (query: string) => routeGateway(new URLSearchParams(query));
 const refused = (query: string) => expect(gw(query)).toHaveProperty('refused');
@@ -35,6 +36,7 @@ describe('the gateway table', () => {
   it('keeps records for hours, real-time readings for a minute, and the agents register never', () => {
     expect(DATASTORE[PROPERTY].cdn).toBeGreaterThanOrEqual(3600);
     expect(DATASTORE[RESALE].cdn).toBeGreaterThanOrEqual(3600);
+    expect(DATASTORE[RENT].cdn).toBeGreaterThanOrEqual(3600);
     expect(DATASTORE[CEA]).toMatchObject({ cdn: 0, browser: 0 });
     for (const ep of ['carpark-availability', 'two-hr-forecast', 'psi']) {
       expect(ENDPOINTS[ep].cdn).toBeGreaterThan(0);
@@ -68,7 +70,10 @@ describe('every request the data layer makes goes through the gateway unchanged 
     ]);
     await lookupAgent('R012345A');
     await lookupAgent("Tan Ah Kow O'Neil");
-    expect(calls.length).toBeGreaterThanOrEqual(7);
+    // The town's prices and rents (sg-money): a town, a flat type and lists of months or quarters.
+    await townPrices('KALLANG/WHAMPOA', '3 ROOM', ['2025-12', '2026-01', '2026-11']);
+    await townRent('QUEENSTOWN', '3 ROOM', ['2026-Q2', '2026-Q3']);
+    expect(calls.length).toBeGreaterThanOrEqual(9);
     for (const { url } of calls) {
       const r = routeUpstream(url.href);
       expect(r, url.href).not.toBeNull();

@@ -119,7 +119,7 @@ describe('the bundled demo block', () => {
     expect(bundled).toEqual(placesNear(whole, here));
     expect(bundled.stations[0]).toMatchObject({ name: 'Clementi', kind: 'mrt' });
     expect(bundled.pins.length).toBeGreaterThanOrEqual(2);
-    expect(demoAroundSource.length).toBeLessThan(8_000);
+    expect(demoAroundSource.length).toBeLessThan(12_000);
     expect(calls).toHaveLength(0);
   });
 

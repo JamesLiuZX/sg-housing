@@ -2,12 +2,12 @@
   import { blockResales, RESALE_SOURCE, type Resale } from '../../data';
   import type { Viewer } from '../../engine/Viewer';
   import { monthYear, roadName, sqmText, storeyRange, storeyTag, typeWords } from '../place';
+  import BuyFacts from '../BuyFacts.svelte';
   import {
     askingSentence,
     axisMoney,
     dollars,
     lastMonths,
-    leaseMonths,
     leaseOf,
     monthIndex,
     monthLong,
@@ -18,31 +18,37 @@
     rangeWords,
     spread,
     thisMonth,
-    typeSales,
-    yearsMonths
+    typeSales
   } from '../sales';
   import type { Session } from '../session.svelte';
   import Source from '../Source.svelte';
+  import TownFacts from '../TownFacts.svelte';
 
   /**
-   * Sales in this block: the block's resale record for one flat type, so a
-   * buyer can hold a listing against it. The last 24 months in three figures;
-   * every sale since HDB's published record begins (January 2017) on a
-   * drawing of price against time, the chosen storeys' in the sun's orange as
-   * they are on the block; the asking price, if given, set against them in one
-   * sentence; every sale in a list; and the lease, with HDB's and CPF's own
-   * pages on what it means for a loan and for CPF. Facts and sources only: no
-   * valuation, no advice.
+   * Sales in this block, read in three parts, the record first.
+   *
+   * The record: the block's resales of one flat type, so a buyer can hold a
+   * listing against them. The last 24 months in three figures; every sale
+   * since HDB's published record begins (January 2017) on a drawing of price
+   * against time, the chosen storeys' in the sun's orange as they are on the
+   * block; the asking price, if given, set against a sale of the same type and
+   * size in one sentence; and every sale in a list.
+   *
+   * Can I buy it (BuyFacts): the lease against the youngest buyer's age, the
+   * ethnic and SPR quotas, the Proximity Housing Grant's 4 km, and a recent
+   * block's first resales, each in its official source's terms.
+   *
+   * The town (TownFacts): the type's median resale price across the town in
+   * the last 12 months, and HDB's median rent for it.
+   *
+   * Facts and sources only: no valuation, no advice.
    */
   let { session }: { session: Session; viewer: Viewer | null } = $props();
 
-  /** HDB's and CPF's own pages on what the lease left means. */
-  const HDB_LOAN = 'https://www.hdb.gov.sg/residential/buying-a-flat/understanding-your-eligibility-and-housing-loan-options/housing-loan-options/housing-loan-from-hdb';
-  const CPF_LEASE = 'https://www.cpf.gov.sg/service/article/how-much-cpf-savings-can-i-use-to-buy-a-property-if-its-lease-does-not-cover-the-youngest-buyer-to-age-95';
   /** HDB's published resale record begins here. */
   const FIRST = '2017-01';
-  /** Sales listed before "every sale". */
-  const SHOWN = 10;
+  /** Sales listed before "every sale": a few, so what follows the record is in reach. */
+  const SHOWN = 5;
   const NOW = thisMonth();
 
   const result = $derived(session.place?.resales ?? null);
@@ -56,6 +62,8 @@
   const flatType = $derived(picked ?? session.option?.flatType ?? types[0]?.type ?? null);
   const kind = $derived(flatType ? typeWords(flatType) : 'flat');
   const sales = $derived(typeSales(resales, flatType));
+  /** The flat's size for comparing like with like: the chosen type's usual area in the block, as the block stage chose it; else the sale's own most common. */
+  const area = $derived(flatType && flatType === session.option?.flatType ? (session.option?.areaSqm ?? null) : null);
 
   const storey = $derived(session.storey);
   /** The published range of storeys the chosen storey is in: from the record where a sale was on it, else HDB's threes. */
@@ -264,7 +272,7 @@
           {#if !askOk}
             Type the price in dollars, as 448,000 or 448k.
           {:else if session.asking && flatType}
-            {askingSentence(session.asking, sales, storey, flatType)}
+            {askingSentence(session.asking, sales, storey, flatType, area)}
           {/if}
         </p>
       </section>
@@ -295,30 +303,14 @@
       </section>
     {/if}
 
-    <!-- The lease, as a plain fact, and where to read what it means. -->
-    <section class="lease">
-      <h3>Lease</h3>
-      {#if lease}
-        <p class="left num">{yearsMonths(lease.left)} left</p>
-        <p class="sub">
-          {#if lease.end && lease.from}
-            The 99-year lease began in {lease.start} and ends in {monthLong(lease.end)}: HDB recorded {yearsMonths(leaseMonths(lease.from.remainingLease) ?? 0)}
-            left at the sale in {monthLong(lease.from.month)}.
-          {:else}
-            The 99-year lease began in {lease.start}, so it ends in {lease.endYear}.
-          {/if}
-        </p>
-        <Source by="HDB" via="data.gov.sg" href={RESALE_SOURCE.url} asOf="read {read}" />
-      {:else}
-        <p class="sub">This block has no resale on record, so HDB's resale record does not give the year its lease began.</p>
-      {/if}
-      <p class="links">
-        What the lease left means for a loan and for CPF, in HDB's and CPF's own words:
-        <a href={HDB_LOAN} target="_blank" rel="noopener noreferrer">HDB housing loan</a>
-        ·
-        <a href={CPF_LEASE} target="_blank" rel="noopener noreferrer">CPF and the remaining lease</a>
-      </p>
-    </section>
+  {/if}
+
+  <!-- Can I buy it: the lease against age, the quotas, the 4 km, a recent block's first resales. -->
+  <BuyFacts {session} {lease} {read} />
+
+  <!-- The town: this type's median price and HDB's median rent across it. -->
+  {#if result?.status === 'ok'}
+    <TownFacts town={resales?.town ?? ''} {flatType} />
   {/if}
 </div>
 
@@ -602,29 +594,4 @@
     color: var(--ink-2);
   }
 
-  /* ── The lease ── */
-  .lease {
-    margin-top: 24px;
-    padding-top: 16px;
-    border-top: 0.5px solid var(--line-soft);
-  }
-  .left {
-    font-size: 23px;
-    font-weight: 500;
-    letter-spacing: -0.02em;
-    line-height: 1.2;
-  }
-  .links {
-    margin-top: 12px;
-    font-size: 13px;
-    line-height: 1.6;
-    color: var(--ink-2);
-  }
-  .links a {
-    color: var(--ink);
-    font-weight: 600;
-    text-decoration: underline;
-    text-decoration-color: var(--ink-3);
-    text-underline-offset: 3px;
-  }
 </style>

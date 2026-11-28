@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { lookupDemo } from '../data/demo';
-import type { Resale } from '../data/types';
+import { leaseOf, monthLong, yearsMonths } from '../ui/sales';
 import { Session } from '../ui/session.svelte';
-import { leaseLeft, letterFor, questionsFor } from './questions';
+import { letterFor, questionsFor } from './questions';
 
 /** The demo flat on its north-north-west side, 25th storey. */
 function demoFlat(): Session {
@@ -17,9 +17,9 @@ const NOV = new Date('2026-11-28T10:00:00+08:00');
 const JUNE = new Date('2026-06-10T10:00:00+08:00');
 
 describe('questions for the agent', () => {
-  it('asks, in order, about the facing, the view, the sun, the walls, the sales, the lease and the photos', () => {
+  it('asks, in order, about the facing, the view, the sun, the walls, the sales, the lease, the occupation period, the quotas and the photos', () => {
     const q = questionsFor(demoFlat(), NOV);
-    expect(q.map((x) => x.id)).toEqual(['facing', 'view', 'sun', 'walls', 'sales', 'lease', 'photos']);
+    expect(q.map((x) => x.id)).toEqual(['facing', 'view', 'sun', 'walls', 'sales', 'lease', 'mop', 'quota', 'photos']);
   });
 
   it('asks whether the living room looks at what the model has in front of it', () => {
@@ -69,9 +69,34 @@ describe('questions for the agent', () => {
     expect(sales.text).toBe("HDB's records show no 3-room flat sold in this block around #03 since 2017. What is the asking price based on?");
   });
 
-  it('counts the lease from what the newest sale says was left', () => {
-    const lease = questionsFor(demoFlat(), NOV).find((x) => x.id === 'lease')!;
-    expect(lease.text).toBe("HDB's records give the lease start as 2018, which leaves about 90 of its 99 years. Can you confirm?");
+  it('counts the lease as the Sales sheet does, from what the newest sale says was left, with its source and date', () => {
+    const s = demoFlat();
+    const lease = questionsFor(s, NOV).find((x) => x.id === 'lease')!;
+    const counted = leaseOf(s.resales, { year: 2026, month: 11 })!;
+    expect(lease.text).toBe(`HDB's resale records give the lease start as 2018: it ends in ${monthLong(counted.end!)}, which leaves ${yearsMonths(counted.left)}. Can you confirm?`);
+    expect(lease.source).toMatchObject({ by: 'HDB', via: 'data.gov.sg' });
+    expect(lease.source?.asOf).toMatch(/^[A-Z][a-z]{2} \d{4}$/);
+  });
+
+  it('never takes the year a block was completed for the year its lease began', () => {
+    const s = demoFlat();
+    // The same block with its resale record gone: facts still give 2017 as the year completed.
+    s.place = { ...s.place!, resales: { status: 'unavailable', service: 'datagov', reason: 'network' } };
+    const q = questionsFor(s, NOV);
+    expect(q.find((x) => x.id === 'lease')).toBeUndefined();
+    expect(q.map((x) => x.text).join(' ')).not.toMatch(/lease start as 2017/);
+  });
+
+  it('asks a recent block whether the seller has met the occupation period, and every real block about the quotas', () => {
+    const q = questionsFor(demoFlat(), NOV);
+    expect(q.find((x) => x.id === 'mop')!.text).toBe(
+      'The block was completed in 2017. Has the seller lived in the flat for the 5-year minimum occupation period? I understand HDB holds an option to purchase granted before it to be null and void.'
+    );
+    const quota = q.find((x) => x.id === 'quota')!;
+    expect(quota.text).toContain('ethnic and SPR quotas');
+    expect(quota.source?.asOf).toBe('updated 7 Sep 2026');
+    // In 2030 the block is no longer recent: no occupation period question.
+    expect(questionsFor(demoFlat(), new Date('2030-06-01T10:00:00+08:00')).find((x) => x.id === 'mop')).toBeUndefined();
   });
 
   it('asks about edited photos, with CEA as the source', () => {
@@ -107,17 +132,3 @@ describe('the letter', () => {
   });
 });
 
-describe('lease left', () => {
-  const sale = (month: string, remainingLease: string) => ({ month, remainingLease }) as Resale;
-
-  it('counts on from the newest sale', () => {
-    expect(leaseLeft([sale('2026-09', '90 years 11 months')], 2018, NOV)).toBe(90);
-    expect(leaseLeft([sale('2026-09', '91 years')], 2018, NOV)).toBe(90);
-    expect(leaseLeft([sale('2020-01', '61 years 02 months')], 1982, NOV)).toBe(54);
-  });
-
-  it('falls back to the lease start, counting it from the start of its year', () => {
-    expect(leaseLeft([], 2018, NOV)).toBe(90);
-    expect(leaseLeft([sale('2026-09', 'unknown')], 1980, NOV)).toBe(52);
-  });
-});

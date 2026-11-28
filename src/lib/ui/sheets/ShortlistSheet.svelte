@@ -4,9 +4,11 @@
   import { readPrice } from '../../arrive/paste';
   import { RESALE_SOURCE } from '../../data';
   import type { Viewer } from '../../engine/Viewer';
-  import { leaseLeft, shortlist, type AfternoonSun, type Saved } from '../../shortlist.svelte';
+  import { savedLease, shortlist, type AfternoonSun, type Saved } from '../../shortlist.svelte';
   import { ms } from '../motion';
   import { money, monthYear, roadName, storeyRange, storeyTag, typeWords } from '../place';
+  import { leaseEndWords, yearsMonths } from '../sales';
+  import { coverOf } from '../../sg/buying';
   import type { Session } from '../session.svelte';
   import Source from '../Source.svelte';
   import { duration, monthRanges } from '../sunText';
@@ -49,7 +51,7 @@
       case 'sale':
         return s.lastSale?.price ?? null;
       case 'lease':
-        return s.leaseStart ? leaseLeft(s.leaseStart) : null;
+        return savedLease(s)?.left ?? null;
       case 'sun':
         return s.sun ? (s.sun.months.length ? s.sun.most : 0) : null;
     }
@@ -65,7 +67,8 @@
       case 'size':
         return `${v} m²`;
       case 'lease':
-        return `${v} years`;
+        // Months left, from the Sales sheet's count; whole years on the bar, the months in the flat's row.
+        return `${Math.floor(v / 12)} years`;
       case 'sun':
         return v ? duration(v) : 'None';
     }
@@ -120,6 +123,7 @@
   }
 
   const saved = (t: number) => new Date(t).toLocaleDateString('en-SG', { day: 'numeric', month: 'short' });
+  const readOn = (t: number) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
   // ── Doing ──
 
@@ -191,7 +195,7 @@
     {/each}
   </ol>
   {#if by === 'size' || by === 'sale' || by === 'lease'}
-    <Source by="HDB" via="data.gov.sg" href={RESALE_SOURCE.url} asOf="as read when you last looked at each flat" />
+    <Source by="HDB" via="data.gov.sg" href={RESALE_SOURCE.url} asOf="read on the date under each flat" />
   {:else if by === 'sun'}
     <p class="aside">Worked out by Blk from the sun’s path and the typical layout on that side and storey, with the HDB blocks round it.</p>
   {:else}
@@ -249,7 +253,9 @@
           <div>
             <dt>Lease</dt>
             <dd>
-              {#if s.leaseStart}<span class="num">{leaseLeft(s.leaseStart)}</span> years left<span class="sub">from {s.leaseStart}</span>
+              {#if s.leaseStart}{@const lease = savedLease(s)!}<span class="num">{yearsMonths(lease.left)}</span> left<span class="sub"
+                  >ends {leaseEndWords(lease)}{#if session.buyerAge}{@const cover = coverOf(lease.left, session.buyerAge, !!lease.end)}; a buyer of {cover.age} to about {cover.toAge}{/if}</span
+                >
               {:else if s.completed}<span class="none">Not on record</span><span class="sub">completed {s.completed}</span>
               {:else}<span class="none">{s.place ? 'Not on record' : 'No block'}</span>{/if}
             </dd>
@@ -267,12 +273,12 @@
             <dd class:none={!s.sun}>{sunWords(s.sun)}</dd>
           </div>
         </dl>
-        <p class="when">Saved {saved(s.savedAt)}{#if s.mirrored} · mirrored layout{/if}</p>
+        <p class="when">Saved {saved(s.savedAt)}{#if s.place} · records read {readOn(s.seenAt)}{/if}{#if s.mirrored} · mirrored layout{/if}</p>
       </li>
     {/each}
   </ul>
   <p class="foot">
-    Kept on this device only. Records are as Blk read them when you last looked at each flat; open one to bring it up to date. Lease left counts 99 years from the year the lease began.
+    Kept on this device only. Records are as Blk read them when you last looked at each flat; open one to bring it up to date. Lease left is counted as in Sales: from the lease HDB recorded as left at the block’s latest sale.
   </p>
 {/if}
 

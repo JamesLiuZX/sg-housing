@@ -1,9 +1,10 @@
-import type { Resale } from '../data/types';
+import { firstResales, MOP_YEARS, SOURCES as RULES } from '../sg/buying';
 import { viewQuestion } from '../sg/outlook';
 import { verdictFor } from '../sg/rules';
 import { clock } from '../sg/solar';
 import { MONTHS_LONG } from '../ui/format';
 import { monthYear, money, storeyRange, storeyTag, typeWords } from '../ui/place';
+import { leaseEndWords, leaseOf, thisMonth, typeSales, yearsMonths } from '../ui/sales';
 import type { Session } from '../ui/session.svelte';
 import { duration } from '../ui/sunText';
 import { compassWords, placeName, wallWhere } from './words';
@@ -18,7 +19,7 @@ import { compassWords, placeName, wallWhere } from './words';
  */
 
 export interface Asked {
-  id: 'facing' | 'view' | 'sun' | 'walls' | 'sales' | 'lease' | 'photos';
+  id: 'facing' | 'view' | 'sun' | 'walls' | 'sales' | 'lease' | 'mop' | 'quota' | 'photos';
   text: string;
   /** Where a figure in the question comes from, when Blk did not work it out from geometry. */
   source?: { by: string; via?: string; href: string; asOf?: string; note?: string };
@@ -42,25 +43,6 @@ function roomWords(name: string): string {
   if (n === 'living' || n === 'living room') return 'the living room';
   if (/^bedroom \d+$/.test(n)) return n;
   return `the ${n}`;
-}
-
-/**
- * Whole years of lease left at `now`. The newest sale publishes what was left
- * then ("90 years 11 months" in September 2026); counted on from it. With no
- * sale that says, the lease is taken to have begun at the start of its year,
- * which can only overstate it by months.
- */
-export function leaseLeft(sales: readonly Resale[], start: number, now: Date): number {
-  const months = (y: number, m: number) => y * 12 + m;
-  const at = months(now.getFullYear(), now.getMonth());
-  for (const s of sales) {
-    const left = s.remainingLease.match(/(\d+)\s*years?(?:\s*(\d+)\s*months?)?/i);
-    const when = s.month.match(/^(\d{4})-(\d{2})/);
-    if (!left || !when) continue;
-    const then = months(Number(when[1]), Number(when[2]) - 1);
-    return Math.floor((Number(left[1]) * 12 + Number(left[2] ?? 0) - (at - then)) / 12);
-  }
-  return Math.floor((months(start + 99, 0) - at) / 12);
 }
 
 /** The storey range a storey's sales are published in, from the records: "storeys 25 to 27". */
@@ -162,15 +144,35 @@ export function questionsFor(session: Session, now: Date = new Date()): Asked[] 
     out.push({ id: 'sales', text: `How was the asking price of ${money(asking)} set?` });
   }
 
-  // ── The lease ──
-  const lease = resales?.leaseStart ?? (session.facts?.yearCompleted || null);
-  if (placed && lease) {
-    const left = leaseLeft(resales?.recent ?? [], lease, now);
-    const href = resales?.leaseStart ? resales.source.url : (session.facts?.source.url ?? '');
+  // ── The lease, counted as the Sales sheet and the shortlist count it (ui/sales.ts leaseOf), never from the year completed ──
+  const lease = leaseOf(resales, thisMonth(now));
+  if (placed && resales && lease) {
+    const fetched = session.place?.resales.status === 'ok' ? session.place.resales.fetchedAt : null;
     out.push({
       id: 'lease',
-      text: `HDB's records give the lease start as ${lease}, which leaves about ${left} of its 99 years. Can you confirm?`,
-      source: href ? { by: 'HDB', via: 'data.gov.sg', href, note: resales?.leaseStart ? 'lease commencement in resale records' : 'year completed' } : undefined
+      text: `HDB's resale records give the lease start as ${lease.start}: it ends in ${leaseEndWords(lease)}, which leaves ${yearsMonths(lease.left)}. Can you confirm?`,
+      source: { by: 'HDB', via: 'data.gov.sg', href: resales.source.url, asOf: fetched ? asOf(fetched) : undefined, note: 'lease commencement and lease left in resale records' }
+    });
+  }
+
+  // ── The minimum occupation period, for a block recent enough for it to matter (sg/buying.ts) ──
+  const facts = session.facts;
+  const first = placed && facts ? firstResales(facts.yearCompleted || null, typeSales(resales, null).map((s) => s.month), thisMonth(now)) : null;
+  if (first && facts) {
+    const read = session.place?.facts.status === 'ok' ? session.place.facts.fetchedAt : null;
+    out.push({
+      id: 'mop',
+      text: `The block was completed in ${first.completed}. Has the seller lived in the flat for the ${MOP_YEARS}-year minimum occupation period? I understand HDB holds an option to purchase granted before it to be null and void.`,
+      source: { by: 'HDB', via: 'data.gov.sg', href: facts.source.url, asOf: read ? asOf(read) : undefined, note: `year completed; the ${MOP_YEARS} years are in HDB’s resale terms, updated ${RULES.resaleTerms.updated}` }
+    });
+  }
+
+  // ── The ethnic and SPR quotas, which only HDB can say (sg/buying.ts) ──
+  if (placed) {
+    out.push({
+      id: 'quota',
+      text: 'Have you checked this block’s ethnic and SPR quotas for my household? I understand HDB applies them as they stand on the day the resale application goes in.',
+      source: { by: 'HDB', href: RULES.resaleTerms.url, asOf: `updated ${RULES.resaleTerms.updated}`, note: 'resale terms, clause 5.3' }
     });
   }
 

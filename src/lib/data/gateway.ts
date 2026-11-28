@@ -114,6 +114,8 @@ export const DATASTORE: Readonly<Record<string, { name: string; cdn: number; bro
   d_17f5382f26140b1fdae0ba2ef6239d2f: { name: 'HDB Property Information', cdn: 12 * HOUR, browser: HOUR },
   // Refreshed daily as resales register.
   d_8b84c4ee58e3cfc0ece0d773c8ca6abc: { name: 'Resale flat prices from Jan-2017', cdn: 3 * HOUR, browser: HOUR },
+  // HDB's median rents, published once a quarter.
+  d_23000a00c52996c55106084ed0339566: { name: 'Median Rent by Town and Flat Type', cdn: 12 * HOUR, browser: HOUR },
   // CEA's register: never kept.
   d_07c63be0f37e6e59c07a4ddc2fd87fcb: { name: 'CEA Salesperson Information', cdn: 0, browser: 0 }
 });
